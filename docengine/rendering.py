@@ -11,7 +11,14 @@ from lxml import etree
 from pypdf import PdfReader
 
 from docengine.document import body_blocks
-from docengine.package import DocumentError, DocxPackage, W, parse_xml
+from docengine.package import (
+    OLE_MAGIC,
+    DocumentError,
+    DocxPackage,
+    W,
+    is_encrypted_container,
+    parse_xml,
+)
 from docengine.rules.base import PageMap
 
 # Letters only: LibreOffice escapes other characters in destination names.
@@ -22,17 +29,35 @@ PDF_FILTER = (
 
 
 def convert_to_pdf(docx: bytes, timeout: float = 120) -> bytes:
-    """Run LibreOffice in a throwaway profile. Raises DocumentError("render_failed")."""
+    """Raises DocumentError("render_failed")."""
+    return _convert(docx, "docx", "pdf", PDF_FILTER, timeout)
+
+
+def is_old_word(data: bytes) -> bool:
+    """A DOC of Word 97-2003. An encrypted DOCX uses the same container."""
+    return data.startswith(OLE_MAGIC) and not is_encrypted_container(data)
+
+
+def convert_to_docx(doc: bytes, timeout: float = 120) -> bytes:
+    """Convert an old DOC. Raises DocumentError("doc_failed")."""
+    try:
+        return _convert(doc, "doc", "docx", "docx:MS Word 2007 XML", timeout)
+    except DocumentError:
+        raise DocumentError("doc_failed") from None
+
+
+def _convert(data: bytes, suffix: str, target: str, export: str, timeout: float) -> bytes:
+    """Run LibreOffice in a throwaway profile."""
     with tempfile.TemporaryDirectory(prefix="ilmdosh-") as folder:
-        source = Path(folder, "document.docx")
-        source.write_bytes(docx)
+        source = Path(folder, f"document.{suffix}")
+        source.write_bytes(data)
         command = [
             "soffice",
             "--headless",
             "--norestore",
             f"-env:UserInstallation={Path(folder, 'profile').as_uri()}",
             "--convert-to",
-            PDF_FILTER,
+            export,
             "--outdir",
             folder,
             str(source),
@@ -46,7 +71,7 @@ def convert_to_pdf(docx: bytes, timeout: float = 120) -> bytes:
         )
         try:
             process.wait(timeout)
-            return Path(folder, "document.pdf").read_bytes()
+            return Path(folder, f"document.{target}").read_bytes()
         except (subprocess.TimeoutExpired, OSError):
             raise DocumentError("render_failed") from None
         finally:

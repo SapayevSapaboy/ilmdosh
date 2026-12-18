@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Template, University
@@ -33,6 +33,41 @@ class TemplateRepository:
     ) -> Template | None:
         query = self._scope(university_id, faculty, lang)
         return await self._session.scalar(query.where(Template.status == TemplateStatus.APPROVED))
+
+    async def draft(
+        self, university_id: int | None, faculty: str | None, lang: str
+    ) -> Template | None:
+        query = self._scope(university_id, faculty, lang).order_by(Template.version.desc())
+        query = query.where(Template.status == TemplateStatus.DRAFT)
+        return await self._session.scalar(query.limit(1))
+
+    async def university(self, university_id: int) -> University | None:
+        return await self._session.get(University, university_id)
+
+    async def active_universities(self) -> list[University]:
+        query = select(University).where(University.is_active).order_by(University.name)
+        return list(await self._session.scalars(query))
+
+    async def languages(
+        self, university_id: int | None, statuses: list[TemplateStatus]
+    ) -> set[str]:
+        """Languages of the university and of the common templates."""
+        scope = or_(Template.university_id.is_(None), Template.university_id == university_id)
+        query = select(Template.lang).where(scope, Template.status.in_(statuses)).distinct()
+        return set(await self._session.scalars(query))
+
+    async def faculties(self, university_id: int, statuses: list[TemplateStatus]) -> list[str]:
+        query = (
+            select(Template.faculty)
+            .where(
+                Template.university_id == university_id,
+                Template.faculty.is_not(None),
+                Template.status.in_(statuses),
+            )
+            .distinct()
+            .order_by(Template.faculty)
+        )
+        return list(await self._session.scalars(query))
 
     @staticmethod
     def _scope(university_id: int | None, faculty: str | None, lang: str):

@@ -1,0 +1,429 @@
+"""The whole dialogue with the bot, with Telegram replaced."""
+
+import pytest
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.fsm.storage.redis import RedisStorage
+from aiogram.methods import CopyMessage, EditMessageText, SendDocument, SendMessage
+from redis.asyncio import Redis
+from sqlalchemy import text
+
+from app.bot.context import Services
+from app.bot.main import build_dispatcher
+from app.bot.messages import MAX_LENGTH, summary
+from app.bot.progress import ProgressNotifier
+from app.config import load_settings
+from app.i18n import translate
+from app.services.processing import EngineResult
+from docengine.issues import Severity
+from tests.fakes import Student, buttons, issue, text_of, world
+
+ADMIN = 99
+
+
+@pytest.fixture(scope="module")
+def dispatcher():
+    # Routers belong to one dispatcher, so the tests share it with a new student each.
+    return build_dispatcher(MemoryStorage(), None, None)
+
+
+@pytest.fixture(autouse=True)
+def fresh_state(dispatcher):
+    dispatcher.fsm.storage = MemoryStorage()
+
+
+def uz(key, **params):
+    return translate(key, "uz").format(**params)
+
+
+def student(dispatcher, w, **options) -> Student:
+    return Student(dispatcher, Services(w.users, w.catalog, w.checks, ADMIN), **options)
+
+
+async def agree(s: Student) -> None:
+    await s.write("/start")
+    await s.press("lang:uz")
+    await s.press("consent:1")
+
+
+async def choose(s: Student, query="Test") -> list:
+    """Up to the request for the file."""
+    await s.write(uz("button.check"))
+    [found] = await s.write(query)
+    [asked] = await s.press(next(iter(buttons(found).values())))
+    return await s.press("worklang:uz-latn")
+
+
+async def test_whole_way_from_start_to_feedback(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test davlat universiteti")
+        s = student(dispatcher, w)
+        [hello] = await s.write("/start")
+        assert list(buttons(hello)) == ["O'zbekcha", "Русский"]
+        [terms] = await s.press("lang:uz")
+        assert "14 kun" in text_of(terms)
+        _, menu = await s.press("consent:1")
+        assert [b.text for row in menu.reply_markup.keyboard for b in row] == [
+            uz(f"button.{name}") for name in ("check", "plan", "works", "help")
+        ]
+
+        [ask] = await s.write(uz("button.check"))
+        assert list(buttons(ask)) == [uz("button.no_university")]
+        [found] = await s.write("тест")
+        data = buttons(found)["Test davlat universiteti"]
+        [ask_lang] = await s.press(data)
+        assert list(buttons(ask_lang)) == [uz("lang.uz-latn")]
+        [ask_file] = await s.press("worklang:uz-latn")
+        assert "Nizom" in text_of(ask_file) and "01.01.2025" in text_of(ask_file)
+
+        [accepted] = await s.send_file("ish.DOCX")
+        assert text_of(accepted) == uz("bot.status_queued")
+        [check_id] = w.queue.ids
+        notifier = ProgressNotifier(s.bot, w.checks)
+        before = len(s.telegram.sent)
+        await notifier.tick()
+        assert len(s.telegram.sent) == before  # Nothing has changed yet.
+
+        await w.processor.process(check_id)
+        await notifier.tick()
+        await notifier.tick()
+        result, report = s.telegram.sent[before:]
+        assert isinstance(result, EditMessageText) and result.message_id == 1004  # "accepted"
+        assert "Nizom" in result.text and uz("type.page") + ": 1" in result.text
+        assert isinstance(report, SendDocument) and report.document.data == b"%PDF-report"
+        assert text_of(report) == uz("bot.ask_useful")
+
+        [second] = await s.press(buttons(report)["Ha"])
+        assert "49 000" in text_of(second)
+        [thanks] = await s.press(buttons(second)["Yo'q"])
+        assert thanks.reply_markup is None
+        async with w.sessions() as session:
+            query = "SELECT useful, would_buy, price FROM feedback"
+            assert (await session.execute(text(query))).one() == (True, False, 49000)
+
+        # The university is offered next time without a search.
+        [ask] = await s.write(uz("button.check"))
+        assert "Test davlat universiteti" in buttons(ask)
+
+
+async def test_nothing_works_without_consent(database, dispatcher):
+    async with world(database) as w:
+        s = student(dispatcher, w)
+        for action in (
+            s.write(uz("button.check")),
+            s.send_file("a.docx"),
+            s.press("uni:0"),
+            s.press("request:start"),
+        ):
+            [answer] = await action
+            assert "O'zbekcha" in buttons(answer)
+        [refused] = await s.press("consent:0")
+        assert text_of(refused) == uz("bot.consent_refused")
+        assert w.storage.files == {}
+
+
+async def test_wrong_files_are_explained(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        s = student(dispatcher, w)
+        await agree(s)
+        [answer] = await s.send_file("early.docx")
+        assert text_of(answer) == uz("bot.file_without_choice")
+        await choose(s)
+        mb = 1024 * 1024
+        for name, size, key in (
+            ("ish.pdf", 10, "file_pdf"),
+            ("ish.docx.zip", 10, "file_wrong_type"),
+            ("ish", 10, "file_wrong_type"),
+            ("ish.docx", 20 * mb + 1, "file_too_large"),
+        ):
+            [answer] = await s.send_file(name, size)
+            assert text_of(answer) == uz(f"bot.{key}")
+        [answer] = await s.write("mana faylim")
+        assert text_of(answer) == uz("bot.file_wrong_type")
+        assert w.queue.ids == []
+        # The student is still at the same step.
+        await s.send_file("ish.doc", 20 * mb)
+        assert len(w.queue.ids) == 1
+
+
+async def test_university_without_template(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template(None, approve=False, source_date=None)
+        s = student(dispatcher, w)
+        await agree(s)
+        await s.write(uz("button.check"))
+        [answer] = await s.write("Yangi universitet")
+        assert text_of(answer) == uz("bot.university_not_found")
+        await s.press(buttons(answer)[uz("button.no_university")])
+        await s.write("Yangi universitet")
+        s.telegram.file = b"%PDF rules"
+        offer, notice, copy = await s.send_file("talab.pdf")
+        assert notice.chat_id == ADMIN and "Yangi universitet" in notice.text
+        assert isinstance(copy, CopyMessage) and copy.chat_id == ADMIN
+        assert list(w.storage.files.values()) == [b"%PDF rules"]
+        assert "talabi emas" in text_of(offer)
+
+        [ask_lang] = await s.press(buttons(offer)[uz("button.common_check")])
+        [ask_file] = await s.press("worklang:uz-latn")
+        assert uz("bot.source_common") in text_of(ask_file)
+        await s.send_file("ish.docx")
+        await w.processor.process(w.queue.ids[0])
+        view = await w.checks.view(w.queue.ids[0])
+        assert view.source.common
+        assert uz("bot.source_common") in summary(view)
+
+
+async def test_requests_are_limited_and_work_without_a_document(database, dispatcher):
+    async with world(database) as w:
+        s = student(dispatcher, w)
+        await agree(s)
+        for _ in range(3):
+            await s.press("request:start")
+            [ask] = await s.write("Yangi universitet")
+            offer, notice = await s.press(buttons(ask)[uz("button.no_file")])
+            assert notice.chat_id == ADMIN
+        [answer] = await s.press("request:start")
+        assert text_of(answer) == uz("bot.request_limit")
+
+
+async def test_draft_and_missing_language_are_shown_honestly(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti", approve=False, source_date=None)
+        await w.add_template(None, approve=False, lang="ru", source_date=None)
+        s = student(dispatcher, w)
+        await agree(s)
+        [ask_file] = await choose(s)
+        assert uz("report.note_draft") in text_of(ask_file)
+        [ask_file] = await s.press("worklang:ru")
+        assert uz("bot.common_instead") in text_of(ask_file)
+
+
+async def test_faculty_is_asked_when_it_matters(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        special = await w.add_template("Test universiteti", faculty="Huquq")
+        s = student(dispatcher, w)
+        await agree(s)
+        await s.write(uz("button.check"))
+        [found] = await s.write("Test")
+        [ask] = await s.press(next(iter(buttons(found).values())))
+        assert list(buttons(ask)) == ["Huquq", uz("button.other_faculty")]
+        await s.press("faculty:0")
+        await s.press("worklang:uz-latn")
+        await s.send_file("ish.docx")
+        async with w.sessions() as session:
+            assert await session.scalar(text("SELECT template_id FROM documents")) == special
+        [answer] = await s.press("faculty:5")
+        assert text_of(answer) == uz("bot.start_again")
+
+
+async def test_failed_check_can_be_repeated(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        s = student(dispatcher, w)
+        await agree(s)
+        await choose(s)
+        await s.send_file("ish.docx")
+        good, w.engine.result = w.engine.result, EngineResult(error="render_failed")
+        await w.processor.process(w.queue.ids[0])
+        notifier = ProgressNotifier(s.bot, w.checks)
+        await notifier.tick()
+        failed = s.telegram.sent[-1]
+        assert uz("error.render_failed") in text_of(failed)
+        [queued] = await s.press(buttons(failed)[uz("button.retry")], failed.message_id)
+        assert text_of(queued) == uz("bot.status_queued")
+        w.engine.result = good
+        await w.processor.process(w.queue.ids[1])
+        await notifier.tick()
+        assert isinstance(s.telegram.sent[-1], SendDocument)
+
+        w.engine.result = EngineResult(error="encrypted")
+        await choose(s)
+        await s.send_file("ish.docx")
+        await w.processor.process(w.queue.ids[2])
+        await notifier.tick()
+        assert list(buttons(s.telegram.sent[-1])) == [uz("button.other_file")]
+
+
+async def test_limit_is_explained(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        s = student(dispatcher, w)
+        await agree(s)
+        for _ in range(2):
+            await choose(s)
+            await s.send_file("ish.docx")
+            [active] = await s.write(uz("button.check"))
+            assert text_of(active) == uz("bot.refused_active")
+            await w.processor.process(w.queue.ids[-1])
+        [answer] = await s.write(uz("button.check"))
+        assert text_of(answer) == uz("bot.refused_limit")
+
+
+async def test_works_are_listed_and_deleted(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        s = student(dispatcher, w)
+        await agree(s)
+        [empty] = await s.write(uz("button.works"))
+        assert text_of(empty) == uz("bot.no_works")
+        await choose(s)
+        await s.send_file("Karimov dissertatsiya.docx")
+        check_id = w.queue.ids[0]
+        await w.processor.process(check_id)
+        [works] = await s.write(uz("button.works"))
+        assert "Test universiteti" in text_of(works) and "Karimov" not in text_of(works)
+        [report] = await s.press(buttons(works)[uz("button.report", number=1)])
+        assert report.document.data == b"%PDF-report"
+
+        stranger = student(dispatcher, w, user_id=8)
+        await agree(stranger)
+        for action in ("report", "ask"):
+            assert await stranger.press(f"work:{action}:{check_id}") == []
+        await stranger.press(f"work:delete:{check_id}")
+        assert len(w.storage.files) == 2
+
+        [question] = await s.press(buttons(works)[uz("button.delete", number=1)])
+        [kept] = await s.press(buttons(question)[uz("button.keep")])
+        assert len(w.storage.files) == 2
+        [deleted] = await s.press(buttons(question)[uz("button.delete_now")])
+        assert text_of(deleted) == uz("bot.deleted")
+        assert w.storage.files == {}
+        assert await s.press(f"answer:useful:{check_id}:1") == []
+        assert s.alerts[-1] == uz("bot.work_gone")
+
+
+async def test_deleting_a_waiting_work_updates_its_message(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        s = student(dispatcher, w)
+        await agree(s)
+        await choose(s)
+        await s.send_file("ish.docx")
+        _, progress = await s.press(f"work:delete:{w.queue.ids[0]}")
+        assert text_of(progress) == uz("bot.status_deleted")
+
+
+async def test_state_survives_a_restart(database, dispatcher):
+    settings = load_settings()
+
+    def storage():
+        redis = Redis(host=settings.redis_host, port=settings.redis_port, db=14)
+        return RedisStorage(redis)
+
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        dispatcher.fsm.storage = first = storage()
+        s = student(dispatcher, w)
+        try:
+            await agree(s)
+            await choose(s)
+            dispatcher.fsm.storage = second = storage()
+            await s.send_file("ish.docx")
+            assert len(w.queue.ids) == 1
+        finally:
+            await first.redis.flushdb()
+            await first.close()
+            await second.close()
+
+
+async def test_progress_survives_telegram_errors(database, dispatcher, caplog):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        s = student(dispatcher, w)
+        await agree(s)
+        await choose(s)
+        await s.send_file("ish.docx")
+        await w.processor.process(w.queue.ids[0])
+        notifier = ProgressNotifier(s.bot, w.checks)
+        method = SendMessage(chat_id=7, text="x")
+
+        s.telegram.fail_on = {EditMessageText: TelegramNetworkError(method, "42:TEST")}
+        await notifier.tick()
+        assert await w.checks.not_shown()  # Tried again later.
+        assert "42:TEST" not in caplog.text
+
+        # The progress message is gone: a new one is sent.
+        s.telegram.fail_on = {EditMessageText: TelegramBadRequest(method, "message not found")}
+        await notifier.tick()
+        assert [type(m) for m in s.telegram.sent[-2:]] == [SendMessage, SendDocument]
+        assert not await w.checks.not_shown()
+
+
+async def test_blocked_bot_does_not_stop_the_others(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        s = student(dispatcher, w)
+        await agree(s)
+        await choose(s)
+        await s.send_file("ish.docx")
+        await w.processor.process(w.queue.ids[0])
+        method = SendMessage(chat_id=7, text="x")
+        s.telegram.fail_on = {SendDocument: TelegramForbiddenError(method, "blocked")}
+        await ProgressNotifier(s.bot, w.checks).tick()
+        assert not await w.checks.not_shown()
+
+
+async def test_errors_are_hidden_from_logs_and_explained(database, dispatcher, caplog):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        s = student(dispatcher, w)
+        await agree(s)
+        await choose(s)
+
+        async def broken(*args):
+            raise RuntimeError("https://api.telegram.org/file/bot42:TEST/x")
+
+        w.checks.submit = broken
+        *_, answer = await s.send_file("ish.docx")
+        assert text_of(answer) == uz("bot.upload_failed")
+        w.catalog.search = broken
+        await s.write(uz("button.check"))
+        [answer] = await s.write("Test")
+        assert text_of(answer) == uz("bot.error")
+        assert "RuntimeError" in caplog.text and "42:TEST" not in caplog.text
+
+
+async def test_russian_dialogue(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        s = student(dispatcher, w, lang="ru")
+        await s.write("/start")
+        await s.press("lang:ru")
+        await s.press("consent:1")
+        await s.write(translate("button.check", "ru"))
+        await s.press("uni:1")
+        await s.press("worklang:uz-latn")
+        await s.send_file("ish.docx")
+        await w.processor.process(w.queue.ids[0])
+        assert w.engine.jobs[0].lang == "ru"
+        assert summary(await w.checks.view(w.queue.ids[0])).startswith("✅ Проверка готова")
+
+
+async def test_long_summary_fits_into_a_message(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("U" * 290, source_name="N" * 490)
+        user = await w.users.get(7, "uz")
+        missing = [
+            issue(
+                n,
+                type="section",
+                message_key="section.missing",
+                params={"section": "S" * 400},
+                severity=Severity.ERROR,
+            )
+            for n in range(9)
+        ]
+        w.engine.result = EngineResult(issues=missing + [issue(n) for n in range(1, 13)])
+        check_id = await w.checks.submit(user.id, 1, 5, b"x")
+        await w.processor.process(check_id)
+        message = summary(await w.checks.view(check_id))
+        assert len(message) <= MAX_LENGTH
+        assert uz("bot.full_report") in message
+
+        w.engine.result = EngineResult(issues=[issue(n) for n in range(1, 13)])
+        check_id = await w.checks.submit(user.id, 1, 5, b"x")
+        await w.processor.process(check_id)
+        message = summary(await w.checks.view(check_id))
+        assert "\n10. " in message and "\n11. " not in message

@@ -89,6 +89,8 @@ services:
 
   worker:
     <<: *app
+    init: true # Collects the processes that LibreOffice leaves behind.
+    stop_grace_period: 30s
     command: ["arq", "app.worker.main.WorkerSettings"]
     depends_on: *app-depends
     restart: unless-stopped
@@ -109,6 +111,8 @@ services:
     command: ["pytest", "-p", "no:cacheprovider"]
     depends_on:
       postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
 
 volumes:
   postgres-data:

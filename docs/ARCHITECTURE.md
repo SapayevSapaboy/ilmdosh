@@ -36,7 +36,14 @@ bot, api, worker -> services -> repositories -> models -> PostgreSQL
 3. Worker faylni S3 dan, shablonni bazadan oladi. DOC bo'lsa, LibreOffice orqali DOCX qiladi.
 4. Shablonlar birlashtiriladi: fakultet > OTM > umumiy.
 5. `docengine` xatolar ro'yxatini qaytaradi, natija `issues` ga yoziladi, PDF hisobot S3 ga tushadi.
-6. Foydalanuvchi natijani botda ko'radi. Fayl `delete_at` muddatida o'chiriladi.
+6. Bot bazadagi holatni kuzatib, bitta xabarni yangilab turadi va PDF'ni yuboradi (`app/bot/progress.py`). Worker Telegram'ga murojaat qilmaydi.
+7. Worker har yarim soatda muddati o'tgan fayllarni va ularning yozuvlarini o'chiradi. `feedback` javoblari ishga bog'lanmagan holda qoladi.
+
+Har bir fayl worker ichida alohida jarayonda tekshiriladi (`app/worker/check_file.py`). U parollarni ko'rmaydi va 5 daqiqada LibreOffice bilan birga to'xtatiladi. Navbatdan tushib qolgan yoki worker o'chib qolgani uchun tugamagan tekshiruvni `recover` har daqiqada topadi.
+
+Kunlik limit Redis'da fayl kaliti bo'yicha sanaladi, kun Toshkent vaqti bilan almashadi. Natija bermagan tekshiruv limitga qaytariladi.
+
+Bazada dissertatsiya so'zlari turmaydi: `issues` da faqat bet, bo'lim va sarlavha raqami bor. Matn parchalari faqat PDF hisobotda.
 
 ## Tuzatish oqimi
 

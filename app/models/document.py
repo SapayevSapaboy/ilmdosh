@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ForeignKey, String, false, text
+from sqlalchemy import BigInteger, ForeignKey, String, false, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,7 +21,7 @@ class Document(CreatedAtMixin, Base):
     delete_at: Mapped[datetime] = mapped_column(index=True)
 
 
-class Check(Base):
+class Check(CreatedAtMixin, Base):
     __tablename__ = "checks"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -36,6 +36,15 @@ class Check(Base):
     finished_at: Mapped[datetime | None]
     # Error code only, never dissertation text.
     error: Mapped[str | None] = mapped_column(String(500))
+    page_count: Mapped[int | None]
+    report_key: Mapped[str | None] = mapped_column(String(300))
+    # An old DOC file was converted before the check.
+    converted: Mapped[bool] = mapped_column(server_default=false())
+    # The Telegram message that shows the progress, and the status it shows now.
+    message_id: Mapped[int | None] = mapped_column(BigInteger)
+    shown_status: Mapped[str] = mapped_column(
+        String(16), server_default=CheckStatus.QUEUED.value, index=True
+    )
 
 
 class Issue(Base):
@@ -45,6 +54,8 @@ class Issue(Base):
     check_id: Mapped[int] = mapped_column(ForeignKey("checks.id", ondelete="CASCADE"), index=True)
     type: Mapped[str] = mapped_column(String(64))
     severity: Mapped[str] = mapped_column(String(16))
+    count: Mapped[int] = mapped_column(server_default=text("1"))
+    # Pages and section numbers only, never the words of the dissertation.
     location: Mapped[str | None] = mapped_column(String(300))
     message_key: Mapped[str] = mapped_column(String(128))
     params: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))

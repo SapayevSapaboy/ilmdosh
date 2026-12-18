@@ -19,6 +19,8 @@ class TemplateSource:
     name: str | None
     date: date | None
     approved: bool
+    # The general check, which is not the requirement of any university.
+    common: bool = False
 
 
 def describe(issue: Issue, lang: str) -> str:
@@ -57,9 +59,7 @@ def build_content(result: CheckResult, source: TemplateSource, lang: str) -> Rep
     if result.page_count:
         details.append((text("pages"), str(result.page_count)))
 
-    notes = []
-    if not source.approved:
-        notes.append(text("note_draft"))
+    notes = _source_notes(source, lang)
     notes.append(text("note_pages") if result.page_count else text("note_no_pages"))
     if any(issue.severity == Severity.UNCERTAIN for issue in issues):
         notes.append(text("note_uncertain"))
@@ -94,7 +94,7 @@ def build_changes(result: FixResult, source: TemplateSource, lang: str) -> Chang
     def text(key: str) -> str:
         return translate(f"changes.{key}", lang)
 
-    notes = [] if source.approved else [translate("report.note_draft", lang)]
+    notes = _source_notes(source, lang)
     notes += [text("note_content"), text("note_update")]
     fixed = [
         (str(number), _base_message(issue, lang), str(issue.count), _places(issue, lang))
@@ -147,10 +147,18 @@ def _number_row(change: NumberChange, lang: str) -> tuple[str, str, str, str]:
     )
 
 
+def _source_notes(source: TemplateSource, lang: str) -> list[str]:
+    if source.common:
+        return [translate("report.note_common", lang)]
+    return [] if source.approved else [translate("report.note_draft", lang)]
+
+
 def _source_details(source: TemplateSource, lang: str) -> list[tuple[str, str]]:
     def text(key: str) -> str:
         return translate(f"report.{key}", lang)
 
+    if source.common:
+        return [(text("source"), text("common"))]
     details = [(text("university"), source.university)]
     if source.name:
         details.append((text("source"), source.name))

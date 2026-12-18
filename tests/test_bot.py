@@ -25,5 +25,5 @@ def test_locales_have_the_same_keys():
 
 
 def test_unknown_language_falls_back_to_uzbek():
-    assert translate("start.not_ready", "de") == translate("start.not_ready", "uz")
-    assert translate("start.not_ready", "ru") != translate("start.not_ready", "uz")
+    assert translate("bot.menu", "de") == translate("bot.menu", "uz")
+    assert translate("bot.menu", "ru") != translate("bot.menu", "uz")

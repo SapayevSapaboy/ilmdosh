@@ -116,13 +116,16 @@ class DocxPackage:
         return output.getvalue()
 
 
+def is_encrypted_container(data: bytes) -> bool:
+    return "EncryptedPackage".encode("utf-16-le") in data
+
+
 def _open_zip(data: bytes) -> zipfile.ZipFile:
     if len(data) > MAX_FILE_BYTES:
         raise DocumentError("too_large")
     if data.startswith(OLE_MAGIC):
         # An encrypted DOCX is wrapped in the same container as an old DOC.
-        encrypted = "EncryptedPackage".encode("utf-16-le") in data
-        raise DocumentError("encrypted" if encrypted else "not_docx")
+        raise DocumentError("encrypted" if is_encrypted_container(data) else "not_docx")
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except (zipfile.BadZipFile, ValueError):

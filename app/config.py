@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     s3_secret_key: SecretStr
     s3_bucket: str = "ilmdosh"
 
+    # Use a draft template, with a warning, while a university has no approved one.
+    use_draft_templates: bool = False
+    # Telegram id of the administrator who is told about new requests.
+    admin_telegram_id: int | None = None
+
     log_level: str = "INFO"
 
     @property

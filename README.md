@@ -31,6 +31,20 @@ Majburiy qiymat bo'sh qolsa, xatoda uning nomi ko'rsatiladi. `BOT_TOKEN` ni @Bot
 Shablon qoralama bo'lib saqlanadi. Qiymatlarni rasmiy hujjat bilan solishtirib, `source_date` ni to'ldirgach, buyruq oxiriga `--approve` qo'shing.
 Fayl nomi: `<otm>.<til>.yaml`, til: `uz-latn`, `uz-cyrl`, `ru`, `kaa` yoki `en`.
 
+`USE_DRAFT_TEMPLATES=true` bo'lsa, OTM shabloni tasdiqlanmaguncha qoralamasi ishlatiladi va talabaga natija dastlabki ekani aytiladi.
+`templates/umumiy.*.yaml` OTMi yo'q talabalar uchun. Ular hech bir OTM talabi emas, shuning uchun `--approve` qilinmaydi.
+
+`ADMIN_TELEGRAM_ID` ga o'z raqamli ID'ingizni yozsangiz, yangi OTM so'rovlari botdan sizga keladi. `.env` o'zgargach: `docker compose up -d --wait`.
+
+## Javoblar statistikasi
+
+Hisobot ostidagi ikki savolga javoblar, har bir talaba bir marta sanaladi:
+
+```powershell
+docker compose exec postgres psql -U ilmdosh -c "SELECT count(DISTINCT user_id) AS javob_bergan, count(DISTINCT user_id) FILTER (WHERE useful) AS foydali, count(DISTINCT user_id) FILTER (WHERE would_buy) AS olardi FROM feedback"
+docker compose exec postgres psql -U ilmdosh -c "SELECT id, university_name, file_key IS NOT NULL AS hujjat_bor, created_at FROM template_requests ORDER BY id"
+```
+
 ## Namunalarni tekshirish
 
 DOCX fayllarni `tests/samples/` ga soling (git'ga tushmaydi) va PowerShell'da yurgizing:

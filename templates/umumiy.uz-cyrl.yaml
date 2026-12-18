@@ -1,0 +1,19 @@
+# Umumiy tekshiruv. Bu OTM talabi EMAS va rasmiy manbasi yo'q, shuning uchun raqamli talablar
+# (shrift, hoshiya, hajm va boshqalar) ataylab bo'sh. Bo'lim nomlari faqat ularni tanish uchun:
+# mundarija matnga mosmi, sarlavhalar ketma-ketmi, bo'lim ostida matn bormi.
+university:
+faculty:
+lang: uz-cyrl
+source_name: Умумий текширув (ОТМ талаби эмас)
+source_date:
+
+config:
+  sections:
+    - { key: title, required: false }
+    - { key: annotation, required: false, names: { uz-cyrl: [АННОТАЦИЯ] } }
+    - { key: contents, required: false, names: { uz-cyrl: [МУНДАРИЖА] } }
+    - { key: introduction, required: false, names: { uz-cyrl: [КИРИШ] } }
+    - { key: main, required: false }
+    - { key: conclusion, required: false, names: { uz-cyrl: [ХУЛОСА, ХУЛОСА ВА ТАКЛИФЛАР] } }
+    - { key: references, required: false, names: { uz-cyrl: [ФОЙДАЛАНИЛГАН АДАБИЁТЛАР РЎЙХАТИ, ФОЙДАЛАНИЛГАН АДАБИЁТЛАР, АДАБИЁТЛАР РЎЙХАТИ] } }
+    - { key: appendices, required: false, names: { uz-cyrl: [ИЛОВАЛАР, ИЛОВА] } }

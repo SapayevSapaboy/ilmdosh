@@ -48,8 +48,9 @@ class ResolvedTemplate:
 
 
 class TemplateService:
-    def __init__(self, repository: TemplateRepository) -> None:
+    def __init__(self, repository: TemplateRepository, use_drafts: bool = False) -> None:
         self._repository = repository
+        self._use_drafts = use_drafts
 
     async def save(self, data: TemplateInput) -> Template:
         """Update the latest draft, or add a new version if the latest one is final."""
@@ -102,17 +103,44 @@ class TemplateService:
     async def resolve(
         self, university_id: int | None, faculty: str | None, lang: Lang
     ) -> ResolvedTemplate:
-        """Merge approved templates: faculty over university over common."""
-        scopes: list[tuple[int | None, str | None]] = [(None, None)]
-        if university_id is not None:
-            scopes.append((university_id, None))
-            if faculty is not None:
-                scopes.append((university_id, faculty))
-        found = [t for s in scopes if (t := await self._repository.approved(*s, lang))]
+        """Merge approved templates: faculty over university over common.
+
+        When drafts are allowed, a draft stands in for an approved version that does not exist.
+        """
+        scopes = _scopes(university_id, faculty)
+        found = [t for s in scopes if (t := await self._usable(*s, lang))]
         if not found:
             raise TemplateError("no approved template")
-        configs = [TemplateConfig.model_validate(t.config) for t in found]
-        return ResolvedTemplate(config=merge_templates(*configs), template=found[-1])
+        return _merged(found)
+
+    async def resolve_chosen(self, template_id: int) -> ResolvedTemplate:
+        """The template the student has chosen, even if a newer version has appeared since."""
+        template = await self._repository.get(template_id)
+        if template is None:
+            raise TemplateError("template not found")
+        general = _scopes(template.university_id, template.faculty)[:-1]
+        found = [t for s in general if (t := await self._usable(*s, template.lang))]
+        return _merged([*found, template])
+
+    async def languages(self, university_id: int | None) -> list[Lang]:
+        found = await self._repository.languages(university_id, self._statuses)
+        return [lang for lang in Lang if lang in found]
+
+    async def faculties(self, university_id: int) -> list[str]:
+        return await self._repository.faculties(university_id, self._statuses)
+
+    @property
+    def _statuses(self) -> list[TemplateStatus]:
+        drafts = [TemplateStatus.DRAFT] if self._use_drafts else []
+        return [TemplateStatus.APPROVED, *drafts]
+
+    async def _usable(
+        self, university_id: int | None, faculty: str | None, lang: str
+    ) -> Template | None:
+        approved = await self._repository.approved(university_id, faculty, lang)
+        if approved or not self._use_drafts:
+            return approved
+        return await self._repository.draft(university_id, faculty, lang)
 
     async def _university_id(self, data: UniversityInput | None) -> int | None:
         if data is None:
@@ -122,3 +150,18 @@ class TemplateService:
             university = University(name=data.name, region=data.region, type=data.type)
             await self._repository.add(university)
         return university.id
+
+
+def _scopes(university_id: int | None, faculty: str | None) -> list[tuple[int | None, str | None]]:
+    """From the most general to the most specific."""
+    scopes: list[tuple[int | None, str | None]] = [(None, None)]
+    if university_id is not None:
+        scopes.append((university_id, None))
+        if faculty is not None:
+            scopes.append((university_id, faculty))
+    return scopes
+
+
+def _merged(templates: list[Template]) -> ResolvedTemplate:
+    configs = [TemplateConfig.model_validate(t.config) for t in templates]
+    return ResolvedTemplate(config=merge_templates(*configs), template=templates[-1])

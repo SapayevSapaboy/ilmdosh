@@ -1,6 +1,7 @@
 from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.document import Check, Document, Issue
+from app.models.feedback import Feedback, TemplateRequest
 from app.models.order import Order, Payment
 from app.models.plan import Plan, Source
 from app.models.template import Template, University
@@ -11,12 +12,14 @@ __all__ = [
     "Base",
     "Check",
     "Document",
+    "Feedback",
     "Issue",
     "Order",
     "Payment",
     "Plan",
     "Source",
     "Template",
+    "TemplateRequest",
     "University",
     "User",
 ]
