@@ -24,10 +24,12 @@ class _CaptionRule:
             if caption.kind == self.kind and context.structure.zones[caption.index] in CAPTION_ZONES
         ]
         yield from self._without_caption(context, {c.object_index for c in captions})
+        fixable = can_renumber(context, captions)
         previous: dict[int | None, int] = {}
         for caption in captions:
-            yield from self._format(context, caption, expected)
-            yield from self._number(context, caption, expected, previous)
+            yield from self._format(context, caption, expected, fixable)
+            if not caption.continued:
+                yield from self._number(context, caption, expected, previous, fixable)
 
     def _without_caption(self, context: Context, captioned: set[int | None]) -> Iterator[Finding]:
         structure = context.structure
@@ -60,7 +62,7 @@ class _CaptionRule:
         return False
 
     def _format(
-        self, context: Context, caption: Caption, expected: CaptionFormat
+        self, context: Context, caption: Caption, expected: CaptionFormat, fixable: bool
     ) -> Iterator[Finding]:
         paragraph = context.document.blocks[caption.index]
         if expected.position and caption.position and caption.object_index != caption.index:
@@ -86,14 +88,15 @@ class _CaptionRule:
             label = expected.label.format(
                 chapter=caption.numbers[0], index=caption.numbers[-1], roman=""
             )
-            if _compact(caption.prefix) != _compact(label):
+            if compact(caption.prefix) != compact(label):
                 yield Finding(
                     self.kind,
                     f"{self.kind}.label",
                     Severity.WARNING,
                     caption.index,
                     {"expected": label},
-                    auto_fixable=True,
+                    # Another word, such as "Таблица", is the choice of the author.
+                    auto_fixable=fixable and same_word(caption.prefix, label),
                 )
 
     def _number(
@@ -102,6 +105,7 @@ class _CaptionRule:
         caption: Caption,
         expected: CaptionFormat,
         previous: dict[int | None, int],
+        fixable: bool,
     ) -> Iterator[Finding]:
         if expected.numbering is None:
             return
@@ -122,7 +126,7 @@ class _CaptionRule:
                 f"{self.kind}.numbering",
                 block=caption.index,
                 params=params,
-                auto_fixable=True,
+                auto_fixable=fixable,
             )
             return
         # Continue from the number found, so that one mistake is not reported many times.
@@ -137,7 +141,7 @@ class _CaptionRule:
                 f"{self.kind}.number",
                 block=caption.index,
                 params=params,
-                auto_fixable=True,
+                auto_fixable=fixable,
             )
 
 
@@ -151,5 +155,15 @@ class FigureCaptionRule(_CaptionRule):
     role = Role.FIGURE
 
 
-def _compact(text: str) -> str:
+def can_renumber(context: Context, captions: list[Caption]) -> bool:
+    """Numbers made by a Word list are not in the text, so they cannot be replaced there."""
+    return not any(context.document.blocks[caption.index].label for caption in captions)
+
+
+def same_word(prefix: str, label: str) -> bool:
+    first, second = ("".join(c for c in normalize(t) if c.isalpha()) for t in (prefix, label))
+    return first == second
+
+
+def compact(text: str) -> str:
     return normalize(text).replace(" ", "").replace("–", "-").replace("—", "-").strip(".-")

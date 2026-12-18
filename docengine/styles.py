@@ -53,7 +53,7 @@ class StyleSheet:
     def __init__(self, package: DocxPackage) -> None:
         self._theme = _theme_fonts(package.related("theme"))
         self._styles: dict[str, etree._Element] = {}
-        self._default_paragraph: str | None = None
+        self.default_paragraph: str | None = None
         self._p_defaults: Props = {}
         self._r_defaults: Props = {}
         root = package.related("styles")
@@ -63,7 +63,7 @@ class StyleSheet:
             style_id = style.get(W + "styleId", "")
             self._styles[style_id] = style
             if style.get(W + "type") == "paragraph" and is_on(style.get(W + "default")):
-                self._default_paragraph = style_id
+                self.default_paragraph = style_id
         defaults = root.find(W + "docDefaults")
         if defaults is not None:
             self._p_defaults = _paragraph_props(defaults.find(f"{W}pPrDefault/{W}pPr"))
@@ -72,7 +72,7 @@ class StyleSheet:
     def paragraph_style(self, paragraph: etree._Element) -> str | None:
         element = paragraph.find(f"{W}pPr/{W}pStyle")
         style_id = element.get(W + "val") if element is not None else None
-        return style_id if style_id in self._styles else self._default_paragraph
+        return style_id if style_id in self._styles else self.default_paragraph
 
     def style_name(self, style_id: str | None) -> str:
         style = self._styles.get(style_id or "")
@@ -112,10 +112,10 @@ class StyleSheet:
         )
 
     def run_format(self, paragraph: etree._Element, run: etree._Element) -> RunFormat:
-        paragraph_props = self._style_run_props(self.paragraph_style(paragraph))
+        paragraph_props = self.style_run_props(self.paragraph_style(paragraph))
         r_pr = run.find(W + "rPr")
         style = r_pr.find(W + "rStyle") if r_pr is not None else None
-        run_style = self._style_run_props(style.get(W + "val") if style is not None else None)
+        run_style = self.style_run_props(style.get(W + "val") if style is not None else None)
         direct = self._run_props(r_pr)
         props = self._r_defaults | paragraph_props | run_style | direct
 
@@ -149,7 +149,7 @@ class StyleSheet:
             style_id = based_on.get(W + "val") if based_on is not None else None
         return chain[::-1]
 
-    def _style_run_props(self, style_id: str | None) -> Props:
+    def style_run_props(self, style_id: str | None) -> Props:
         props: Props = {}
         for style in self._chain(style_id):
             props |= self._run_props(style.find(W + "rPr"))

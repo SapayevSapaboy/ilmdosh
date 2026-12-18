@@ -57,7 +57,7 @@ class DocxPackage:
         self.document = self.xml(self.document_name)
         if self.document.tag != W + "document" or self.document.find(W + "body") is None:
             raise DocumentError("not_docx")
-        self._relations = self._read_relations(self.document_name)
+        self.relations = self._read_relations(self.document_name)
 
     def names(self) -> list[str]:
         return self._zip.namelist()
@@ -73,13 +73,17 @@ class DocxPackage:
 
     def related(self, kind: str) -> etree._Element | None:
         """The part of the given relationship kind, such as "styles"."""
-        for target_kind, target in self._relations.values():
+        name = self.related_name(kind)
+        return self.xml(name) if name else None
+
+    def related_name(self, kind: str) -> str | None:
+        for target_kind, target in self.relations.values():
             if target_kind == kind and target in self._names:
-                return self.xml(target)
+                return target
         return None
 
     def related_by_id(self, relation_id: str | None) -> etree._Element | None:
-        _, target = self._relations.get(relation_id or "", ("", ""))
+        _, target = self.relations.get(relation_id or "", ("", ""))
         return self.xml(target) if target in self._names else None
 
     def _find_document(self) -> str:
@@ -102,6 +106,14 @@ class DocxPackage:
             kind = relation.get("Type", "").rsplit("/", 1)[-1]
             relations[relation.get("Id", "")] = (kind, posixpath.normpath(path))
         return relations
+
+    def rebuild(self, parts: dict[str, bytes]) -> bytes:
+        """A new file in which the given parts are replaced or added."""
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as copy:
+            for name in dict.fromkeys([*self.names(), *parts]):
+                copy.writestr(name, parts[name] if name in parts else self.read(name))
+        return output.getvalue()
 
 
 def _open_zip(data: bytes) -> zipfile.ZipFile:

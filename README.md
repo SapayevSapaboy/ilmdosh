@@ -39,7 +39,7 @@ DOCX fayllarni `tests/samples/` ga soling (git'ga tushmaydi) va PowerShell'da yu
 docker compose run --rm --no-deps -v "${PWD}/tests/samples:/srv/tests/samples" migrate python -m app.check_samples tests/samples --template templates/osiyo-xalqaro-universiteti.uz-latn.yaml
 ```
 
-PDF hisobotlar `tests/samples/reports/` da paydo bo'ladi. Fayllar kompyuterdan chiqmaydi, ekranga ularning matni chiqmaydi.
+PDF hisobotlar `tests/samples/reports/` da paydo bo'ladi. Buyruq oxiriga `--fix` qo'shilsa, tuzatilgan nusxa va o'zgarishlar hisoboti `tests/samples/fixed/` ga yoziladi, asl fayl o'zgarmaydi. Fayllar kompyuterdan chiqmaydi, ekranga ularning matni chiqmaydi.
 
 MinIO konsoli: http://localhost:9001 (login va parol: `S3_ACCESS_KEY`, `S3_SECRET_KEY`).
 

@@ -29,6 +29,15 @@ def error_code(data: bytes) -> str:
     return error.value.code
 
 
+def test_new_latin_letters():
+    thesis = Thesis()
+    thesis.section("KIRIŞ")
+    thesis.body()
+    thesis.section("FOYDALANILGAN ADABIYOTLAR RÖYXATI")
+    starts = structure_of(thesis).sections
+    assert [(s.key, s.exact) for s in starts] == [("introduction", True), ("references", True)]
+
+
 # Opening
 
 

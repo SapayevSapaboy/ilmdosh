@@ -149,7 +149,12 @@ class TocRule:
                 yield Finding(
                     "contents", "contents.page_mismatch", Severity.UNCERTAIN, entry.index, params
                 )
-            if entry.level and _letters(title) != _letters(entry.title):
+            automatic = isinstance(blocks[entry.index], Paragraph) and blocks[entry.index].in_toc
+            same = _letters(title) == _letters(entry.title)
+            # Automatic contents list a title typed on two lines as two entries.
+            if automatic and _letters(title).startswith(_letters(entry.title)):
+                same = True
+            if entry.level and not same:
                 yield Finding(
                     "contents",
                     "contents.title_mismatch",
@@ -160,7 +165,9 @@ class TocRule:
 
         for heading in structure.headings:
             identity = (heading.level, heading.numbers, heading.is_summary)
-            if heading.numbers and heading.level <= 2 and identity not in listed:
+            if not heading.numbers or not heading.confident:
+                continue
+            if heading.level <= 2 and identity not in listed:
                 params = {"number": ".".join(map(str, heading.numbers))}
                 if not heading.is_summary:
                     yield Finding(

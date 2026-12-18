@@ -8,7 +8,7 @@ from docengine.document import Paragraph, Run
 from docengine.issues import Finding, Severity
 from docengine.numbering import to_roman
 from docengine.rules.base import TEXT_ZONES, Context, differs, show
-from docengine.structure import Heading, Role, normalize, starts_page
+from docengine.structure import MONOSPACE, SYMBOL_FONTS, Heading, Role, normalize, starts_page
 from docengine.template import Heading as HeadingFormat
 
 PAGE_SIZES_MM = {"A4": (210, 297)}
@@ -63,24 +63,28 @@ class PageRule:
         if page.number_position is None or not blocks or not sections:
             return
 
+        # Without its first section it is not known where the numbers must begin.
+        fixable = start is not None or key is None
         first_section = blocks[first].section
         positions = {s.number_position for s in sections[first_section:]}
         if None in positions:
             params = {"expected": page.number_position}
-            yield Finding("page", "page.number_missing", params=params, auto_fixable=True)
+            yield Finding("page", "page.number_missing", params=params, auto_fixable=fixable)
         for actual in sorted(p for p in positions if p and p != page.number_position):
             params = {"expected": page.number_position, "actual": actual}
-            yield Finding("page", "page.number_position", params=params, auto_fixable=True)
+            yield Finding("page", "page.number_position", params=params, auto_fixable=fixable)
         if start is None:
             return
 
         if self._shown_before(context, first, first_section):
             params = {"section": key}
-            yield Finding("page", "page.number_too_early", Severity.WARNING, params=params)
+            yield Finding(
+                "page", "page.number_too_early", Severity.WARNING, params=params, auto_fixable=True
+            )
         printed = context.printed_page(first)
         if page.number_from_value and printed and printed != page.number_from_value:
             params = {"section": key, "expected": page.number_from_value, "actual": printed}
-            yield Finding("page", "page.number_start", Severity.WARNING, first, params)
+            yield Finding("page", "page.number_start", Severity.WARNING, first, params, True)
 
     @staticmethod
     def _shown_before(context: Context, first: int, first_section: int) -> bool:
@@ -114,7 +118,7 @@ class BodyTextRule:
                 params = {"expected": body.alignment, "actual": paragraph.format.alignment}
                 yield _fixable("text", "text.alignment", paragraph, params)
             indent = paragraph.format.first_line_mm
-            if not paragraph.label and differs(
+            if not paragraph.in_list and differs(
                 indent, body.first_line_indent_mm, INDENT_TOLERANCE_MM
             ):
                 params = {
@@ -139,6 +143,7 @@ class BodyTextRule:
 class HeadingRule:
     def check(self, context: Context) -> Iterator[Finding]:
         formats = context.config.headings
+        chapters = {h.index for h in context.structure.main_chapters}
         levels = {1: formats.level1, 2: formats.level2, 3: formats.level3}
         for heading in context.structure.headings:
             paragraph = context.document.blocks[heading.index]
@@ -149,7 +154,8 @@ class HeadingRule:
                 continue
             expected = levels[heading.level]
             yield from _font(paragraph, "heading", expected.font, expected.size_pt)
-            if not heading.is_summary:
+            # "ATAMALAR" between numbered chapters is a title of its own kind.
+            if not heading.is_summary and (heading.level > 1 or heading.index in chapters):
                 yield from self._format(context, heading, paragraph, expected)
         yield from self._sequence(context)
 
@@ -228,7 +234,9 @@ def _font(
     paragraph: Paragraph, kind: str, font: str | None, size_pt: float | None
 ) -> Iterator[Finding]:
     def wrong_font(run: Run) -> bool:
-        return run.font.casefold() != (font or "").casefold()
+        # Symbols and words of program code keep their own font.
+        name = run.font.casefold()
+        return name != (font or "").casefold() and name not in MONOSPACE | SYMBOL_FONTS
 
     def wrong_size(run: Run) -> bool:
         return not run.format.raised and differs(run.format.size_pt, size_pt, 0.25)

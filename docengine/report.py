@@ -1,4 +1,4 @@
-"""Lays out a report as PDF. All texts come translated from the caller."""
+"""Lays out reports as PDF or DOCX. All texts come translated from the caller."""
 
 import io
 from dataclasses import dataclass, field
@@ -35,11 +35,52 @@ class ReportContent:
     notes: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class ReportTable:
+    title: str
+    header: tuple[str, ...]
+    rows: list[tuple[str, ...]]
+    widths_mm: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class ChangeContent:
+    """What was changed in a fixed file, and what is left to the student."""
+
+    title: str
+    details: list[tuple[str, str]]
+    incomplete_title: str | None
+    incomplete: list[str]
+    tables: list[ReportTable]
+    notes: list[str]
+
+
 def build_report(content: ReportContent) -> bytes:
     return convert_to_pdf(_build_docx(content))
 
 
+def build_change_report(content: ChangeContent) -> bytes:
+    document = _start(content)
+    for table in content.tables:
+        _subtitle(document, table.title)
+        if table.rows:
+            _table(document, table)
+    return _finish(document, content.notes)
+
+
 def _build_docx(content: ReportContent) -> bytes:
+    document = _start(content)
+    _subtitle(document, content.table_title)
+    if content.rows:
+        rows = [
+            (str(number), row.severity, row.message, row.places)
+            for number, row in enumerate(content.rows, 1)
+        ]
+        _table(document, ReportTable("", content.table_header, rows, COLUMN_WIDTHS_MM))
+    return _finish(document, content.notes)
+
+
+def _start(content: ReportContent | ChangeContent):
     document = new_document()
     section = document.sections[0]
     section.page_width, section.page_height = Mm(210), Mm(297)
@@ -56,17 +97,16 @@ def _build_docx(content: ReportContent) -> bytes:
         paragraph.add_run(value)
 
     if content.incomplete_title:
-        heading = _paragraph(document, content.incomplete_title, bold=True, size=13)
-        heading.paragraph_format.space_before = Pt(10)
+        heading = _subtitle(document, content.incomplete_title)
         heading.runs[0].font.color.rgb = RGBColor(0xB0, 0x20, 0x20)
         for item in content.incomplete:
             document.add_paragraph(item, style="List Bullet")
 
-    heading = _paragraph(document, content.table_title, bold=True, size=13)
-    heading.paragraph_format.space_before = Pt(10)
-    if content.rows:
-        _table(document, content)
-    for note in content.notes:
+    return document
+
+
+def _finish(document, notes: list[str]) -> bytes:
+    for note in notes:
         paragraph = _paragraph(document, note, size=9)
         paragraph.paragraph_format.space_before = Pt(6)
 
@@ -75,23 +115,30 @@ def _build_docx(content: ReportContent) -> bytes:
     return output.getvalue()
 
 
-def _table(document, content: ReportContent) -> None:
-    table = document.add_table(rows=0, cols=4)
+def _subtitle(document, text: str):
+    heading = _paragraph(document, text, bold=True, size=13)
+    heading.paragraph_format.space_before = Pt(10)
+    heading.paragraph_format.keep_with_next = True
+    return heading
+
+
+def _table(document, content: ReportTable) -> None:
+    table = document.add_table(rows=0, cols=len(content.header))
     table.style = "Table Grid"
     table.autofit = False
     # LibreOffice takes widths from the columns, Word from the cells.
-    for column, width in zip(table.columns, COLUMN_WIDTHS_MM, strict=True):
+    for column, width in zip(table.columns, content.widths_mm, strict=True):
         column.width = Mm(width)
-    _row(table, content.table_header, bold=True)
+    _row(table, content.header, content.widths_mm, bold=True)
     repeat = OxmlElement("w:tblHeader")
     repeat.set(qn("w:val"), "true")
     table.rows[0]._tr.get_or_add_trPr().append(repeat)
-    for number, row in enumerate(content.rows, 1):
-        _row(table, (str(number), row.severity, row.message, row.places))
+    for row in content.rows:
+        _row(table, row, content.widths_mm)
 
 
-def _row(table, values: tuple[str, ...], bold: bool = False) -> None:
-    for cell, value, width in zip(table.add_row().cells, values, COLUMN_WIDTHS_MM, strict=True):
+def _row(table, values: tuple[str, ...], widths: tuple[int, ...], bold: bool = False) -> None:
+    for cell, value, width in zip(table.add_row().cells, values, widths, strict=True):
         cell.width = Mm(width)
         run = cell.paragraphs[0].add_run(value)
         run.bold, run.font.size = bold, Pt(9)

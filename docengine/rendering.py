@@ -5,7 +5,6 @@ import os
 import signal
 import subprocess
 import tempfile
-import zipfile
 from pathlib import Path
 
 from lxml import etree
@@ -83,16 +82,13 @@ def _bookmarked_copy(package: DocxPackage) -> bytes:
         position = _text_position(paragraph)
         paragraph[position:position] = [start, end]
 
-    output = io.BytesIO()
-    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as copy:
-        for name in dict.fromkeys(package.names()):
-            data = package.read(name)
-            if name == package.document_name:
-                data = etree.tostring(document, xml_declaration=True, encoding="UTF-8")
-            elif name.endswith(".rels"):
-                data = _without_external_links(data)
-            copy.writestr(name, data)
-    return output.getvalue()
+    parts = {
+        name: _without_external_links(package.read(name))
+        for name in package.names()
+        if name.endswith(".rels")
+    }
+    parts[package.document_name] = etree.tostring(document, xml_declaration=True, encoding="UTF-8")
+    return package.rebuild(parts)
 
 
 def _text_position(paragraph: etree._Element) -> int:

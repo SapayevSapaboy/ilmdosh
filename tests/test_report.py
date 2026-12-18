@@ -40,7 +40,7 @@ def fields(text: str) -> set[str]:
 
 def test_every_message_is_translated():
     sources = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "docengine").rglob("*.py"))
-    kinds = "section|heading|contents|volume|page|text|table|figure|reference"
+    kinds = "fix|section|heading|contents|volume|page|text|table|figure|reference"
     used = set(re.findall(rf'"((?:{kinds})\.[a-z_]+)"', sources))
     used |= {
         f"{kind}.{name}"

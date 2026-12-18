@@ -15,7 +15,11 @@ from docengine.numbering import from_roman
 from docengine.template import SectionKey, TemplateConfig
 
 APOSTROPHES = str.maketrans(dict.fromkeys("‘’ʻʼ`´ʹ′", "'"))
+# The letters of the new Latin alphabet, which some authors already use.
+NEW_LETTERS = {"ş": "sh", "ç": "ch", "ö": "o'", "õ": "o'", "ō": "o'", "ğ": "g'", "ḡ": "g'"}
+_NEW_LETTERS = str.maketrans(NEW_LETTERS | {"ı": "i", "\u0307": ""})
 CYRILLIC_ROMAN = str.maketrans("ІХіхСс", "IXixCc")
+SYMBOL_FONTS = {"symbol", "wingdings", "wingdings 2", "wingdings 3", "webdings", "cambria math"}
 MONOSPACE = {"courier", "courier new", "consolas", "lucida console", "monaco", "menlo"}
 SEPARATORS = r"[\s.:\-–—]*"
 
@@ -35,6 +39,7 @@ _CAPTION = re.compile(
     re.IGNORECASE,
 )
 _SUMMARY = re.compile(r"\b(xulosa|хулоса|вывод|conclusion)", re.IGNORECASE)
+_CONTINUED = re.compile(r"^[\s.,:(\-–—]*\w{0,4}\s*(?:davomi|давоми|продолжение|continued)\b", re.I)
 _NOTE = re.compile(r"^\W*(manba|izoh|манба|изоҳ|источник|примечание|source|note)\b", re.IGNORECASE)
 _TOC_PAGE = re.compile(r"(?:\t|\s{2,}|[.…_·]{2,}|\s)[\s.…_·]*(\d{1,3})\s*$")
 
@@ -64,6 +69,8 @@ class Heading:
     confident: bool
     # "I bob bo'yicha xulosa": belongs to a chapter but does not start one.
     is_summary: bool = False
+    # Paragraphs after the heading that hold the rest of its title.
+    title_lines: list[int] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -80,6 +87,8 @@ class Caption:
     numbers: tuple[int, ...]
     prefix: str
     object_index: int | None
+    # "1-jadval davomi": the rest of a table that did not fit on the page.
+    continued: bool = False
 
     @property
     def position(self) -> str | None:
@@ -122,12 +131,14 @@ class Structure:
 
     @property
     def main_chapters(self) -> list[Heading]:
-        return [h for h in self.headings if h.level == 1 and not h.is_summary]
+        """Without numbers a heading is a chapter only when no chapter has a number."""
+        chapters = [h for h in self.headings if h.level == 1 and not h.is_summary]
+        return [h for h in chapters if h.numbers] or chapters
 
 
 def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).translate(APOSTROPHES)
-    return " ".join(text.split()).casefold()
+    return " ".join(text.split()).casefold().translate(_NEW_LETTERS)
 
 
 def parse_heading(text: str) -> Heading | None:
@@ -156,6 +167,16 @@ def parse_caption(text: str) -> tuple[str, tuple[int, ...], str] | None:
     number, word = match.group(1) or match.group(4), match.group(2) or match.group(3)
     kind = "table" if word.lower() in _TABLE_WORDS.split("|") else "figure"
     return kind, tuple(int(part) for part in number.split(".")), match.group().strip()
+
+
+def find_caption_number(text: str) -> tuple[tuple[int, int], tuple[int, int], str] | None:
+    """Positions of the whole caption prefix and of the number in it, and the word used."""
+    match = _CAPTION.match(text.translate(APOSTROPHES))
+    if not match:
+        return None
+    number, word = (1, 2) if match.group(1) else (4, 3)
+    start = match.end() - len(match.group().lstrip())
+    return (start, match.end()), match.span(number), match.group(word)
 
 
 def analyze(document: Document, config: TemplateConfig) -> Structure:
@@ -242,12 +263,12 @@ class _Analyzer:
                 prose = entry.identity is None and entry.page is None and len(block.text) > 200
                 if repeated or new_page or prose:
                     return
-            self._add_entry(entry, seen)
+            self._add_entry(entry, seen, whole=block.in_toc)
             self._result.roles[block.index] = Role.CONTENTS
 
-    def _add_entry(self, entry: ContentsEntry, seen: set[tuple]) -> None:
+    def _add_entry(self, entry: ContentsEntry, seen: set[tuple], whole: bool = False) -> None:
         entries = self._result.contents
-        if entry.identity is None and entries and entries[-1].page is None:
+        if entry.identity is None and entries and entries[-1].page is None and not whole:
             # The second line of a long title.
             entries[-1].title = f"{entries[-1].title} {entry.title}".strip()
             entries[-1].page = entry.page
@@ -370,7 +391,10 @@ class _Analyzer:
 
     def _join_split_titles(self) -> None:
         """Attach the title typed on the line after "I BOB"."""
-        for heading in self._result.headings:
+        unnumbered = {h.index: h for h in self._result.headings if not h.numbers}
+        for heading in list(self._result.headings):
+            if not heading.numbers or heading.is_summary:
+                continue
             for block in self._blocks[heading.index + 1 : heading.index + 4]:
                 emphasized = (
                     isinstance(block, Paragraph)
@@ -379,8 +403,13 @@ class _Analyzer:
                     and block.is_bold
                     and (block.format.alignment == "center" or block.is_uppercase)
                 )
-                if not emphasized:
+                # Both lines may have the Word style of a chapter.
+                second = unnumbered.get(block.index)
+                if second and heading.level == second.level == 1:
+                    self._result.headings.remove(second)
+                elif not emphasized:
                     break
+                heading.title_lines.append(block.index)
                 heading.title = f"{heading.title} {block.text}".strip()
                 self._result.roles[block.index] = Role.SUBHEADING
 
@@ -427,7 +456,11 @@ class _Analyzer:
             emphasized = block.is_bold or block.format.alignment in ("center", "right")
             if not (short and (target is not None or emphasized)):
                 continue
-            self._result.captions.append(Caption(block.index, kind, numbers, prefix, target))
+            rest = block.full_text[len(prefix) :]
+            continued = bool(_CONTINUED.match(rest.translate(APOSTROPHES)))
+            self._result.captions.append(
+                Caption(block.index, kind, numbers, prefix, target, continued)
+            )
             if self._result.roles[block.index] == Role.TEXT:
                 self._result.roles[block.index] = Role.CAPTION
             if kind == "table" and target is not None and target > block.index:

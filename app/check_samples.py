@@ -1,6 +1,8 @@
 """Check every DOCX of a folder: python -m app.check_samples <folder> --template <file>.yaml
 
-Reports are written to <folder>/reports. The console never shows any text of the documents.
+Reports are written to <folder>/reports. With --fix the fixed files and the lists of changes
+are written to <folder>/fixed; the original files are never changed.
+The console never shows any text of the documents.
 """
 
 import argparse
@@ -10,11 +12,19 @@ from pathlib import Path
 
 from app.i18n import translate
 from app.load_template import read_template
-from app.services.reports import TemplateSource, build_content, describe, describe_place
+from app.services.reports import (
+    TemplateSource,
+    build_changes,
+    build_content,
+    describe,
+    describe_place,
+)
 from docengine.checker import check_document
+from docengine.fixes import IntegrityError, fix_document
 from docengine.package import DocumentError
 from docengine.rendering import locate_pages
-from docengine.report import build_report
+from docengine.report import build_change_report, build_report
+from docengine.template import TemplateConfig
 
 
 def main() -> int:
@@ -22,6 +32,7 @@ def main() -> int:
     parser.add_argument("folder", type=Path)
     parser.add_argument("--template", type=Path, required=True)
     parser.add_argument("--lang", choices=("uz", "ru"), default="uz")
+    parser.add_argument("--fix", action="store_true")
     args = parser.parse_args()
 
     template = read_template(args.template)
@@ -52,7 +63,31 @@ def main() -> int:
             places = "; ".join(describe_place(p, args.lang, False) for p in issue.locations[:4])
             print(f"[{issue.severity}] {describe(issue, args.lang)} | {places}")
         print(f"{result.page_count} p., {time.monotonic() - started:.1f} s")
+        if args.fix:
+            failed |= not _fix(path, template.config, source, args.lang)
     return int(failed)
+
+
+def _fix(path: Path, config: TemplateConfig, source: TemplateSource, lang: str) -> bool:
+    started = time.monotonic()
+    try:
+        result = fix_document(path.read_bytes(), config, locate_pages)
+    except (DocumentError, IntegrityError) as exc:
+        integrity = isinstance(exc, IntegrityError)
+        print(translate("error.integrity" if integrity else f"error.{exc.code}", lang), exc.code)
+        return False
+    folder = path.parent / "fixed"
+    folder.mkdir(exist_ok=True)
+    (folder / path.name).write_bytes(result.data)
+    report = build_change_report(build_changes(result, source, lang))
+    (folder / f"{path.stem} - {translate('changes.file', lang)}.docx").write_bytes(report)
+    for title, issues in (("+", result.fixed), ("!", result.unfixed), ("-", result.remaining)):
+        for issue in issues:
+            print(title, describe(issue, lang))
+    changed = [n for n in result.numbers if n.new]
+    print(f"numbers: {len(changed)}, unclear: {len(result.numbers) - len(changed)}")
+    print(f"{result.after.page_count} p., {time.monotonic() - started:.1f} s")
+    return not result.unfixed
 
 
 if __name__ == "__main__":

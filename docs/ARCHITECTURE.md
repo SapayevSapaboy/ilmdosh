@@ -40,7 +40,7 @@ bot, api, worker -> services -> repositories -> models -> PostgreSQL
 
 ## Tuzatish oqimi
 
-Asl fayl o'zgarmaydi. Tuzatuvchi yangi DOCX yaratadi, keyin matn, formula, rasm va izohlar oldingisi bilan solishtiriladi. Ruxsat etilmagan farq topilsa, `IntegrityError` qaytadi va fayl berilmaydi.
+Asl fayl o'zgarmaydi. Tuzatuvchi yangi DOCX yaratadi, keyin matn, formula, rasm va izohlar oldingisi bilan solishtiriladi. Ruxsat etilmagan farq topilsa, `IntegrityError` qaytadi va fayl berilmaydi. Ruxsat etilgan farq faqat jurnalga yozilgan raqamlar, mundarija va bet raqamlari. Format `Ilmdosh ...` nomli yangi Word uslublariga yoziladi, muallif uslublari o'zgarmaydi. Keyin yangi fayl tekshiruvchidan qayta o'tadi.
 
 ## Reja oqimi
 

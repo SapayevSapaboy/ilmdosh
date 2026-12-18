@@ -8,7 +8,8 @@ from lxml import etree
 
 from docengine.numbering import Numbering
 from docengine.package import MC, A, DocxPackage, M, W
-from docengine.styles import TWIPS_PER_MM, ParagraphFormat, RunFormat, StyleSheet, is_on
+from docengine.sections import effective_references, has_title_page, section_elements
+from docengine.styles import TWIPS_PER_MM, ParagraphFormat, RunFormat, StyleSheet
 
 BLOCK_WRAPPERS = {W + tag for tag in ("sdt", "sdtContent", "ins", "moveTo", "customXml")}
 INLINE_WRAPPERS = BLOCK_WRAPPERS | {
@@ -16,7 +17,6 @@ INLINE_WRAPPERS = BLOCK_WRAPPERS | {
 }
 PICTURE = "{http://schemas.openxmlformats.org/drawingml/2006/picture}pic"
 IMAGE_DATA = "{urn:schemas-microsoft-com:vml}imagedata"
-RELATION_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,7 @@ class Paragraph:
     has_figure: bool = False
     has_math: bool = False
     in_toc: bool = False
+    in_list: bool = False
     starts_page: bool = False
     # Word itself put this paragraph at the top of a page when it last saved the file.
     shown_at_page_top: bool = False
@@ -125,9 +126,7 @@ class _Reader:
         self._package = package
         self._styles = StyleSheet(package)
         self._numbering = Numbering(package.related("numbering"))
-        self._section_elements = [
-            element for element in package.document.iter(W + "sectPr") if _is_body_section(element)
-        ]
+        self._section_elements = section_elements(package.document)
         self._section = 0
         self._break_pending = False
         self._fields: list[str] = []
@@ -179,10 +178,11 @@ class _Reader:
             format=self._styles.paragraph_format(element, level_properties),
             style_name=self._styles.style_name(style),
             in_toc=self._in_toc(),
+            in_list=bool(label) or level_properties is not None,
         )
         paragraph.starts_page = self._take_pending_break() or paragraph.format.page_break_before
 
-        for item in _inline(element):
+        for item in inline_content(element):
             if item.tag != W + "r":
                 paragraph.has_math = True
                 continue
@@ -247,18 +247,15 @@ class _Reader:
 
     def _page_sections(self) -> list[PageSection]:
         sections: list[PageSection] = []
-        # A section without its own header or footer keeps the previous one.
-        numbers: dict[tuple[str, str], str | None] = {}
-        for element in self._section_elements:
-            for place in ("header", "footer"):
-                for reference in element.iterchildren(f"{W}{place}Reference"):
-                    part = self._package.related_by_id(reference.get(RELATION_ID))
-                    kind = reference.get(W + "type", "default")
-                    numbers[kind, place] = self._number_position(part, place)
+        references = effective_references(self._section_elements)
+        for element, used in zip(self._section_elements, references, strict=True):
+            numbers = {
+                slot: self._number_position(self._package.related_by_id(relation_id), slot[0])
+                for slot, relation_id in used.items()
+            }
             size, margins = element.find(W + "pgSz"), element.find(W + "pgMar")
             number = element.find(W + "pgNumType")
             start = number.get(W + "start", "") if number is not None else ""
-            title_page = element.find(W + "titlePg")
             sides = {side: _mm(margins, side) for side in ("top", "bottom", "left", "right")}
             sections.append(
                 PageSection(
@@ -266,11 +263,11 @@ class _Reader:
                     height_mm=_mm(size, "h"),
                     margins_mm={side: mm for side, mm in sides.items() if mm is not None},
                     number_start=int(start) if start.isdigit() else None,
-                    title_page=title_page is not None and is_on(title_page.get(W + "val", "1")),
-                    number_position=numbers.get(("default", "footer"))
-                    or numbers.get(("default", "header")),
-                    first_page_number_position=numbers.get(("first", "footer"))
-                    or numbers.get(("first", "header")),
+                    title_page=has_title_page(element),
+                    number_position=numbers.get(("footer", "default"))
+                    or numbers.get(("header", "default")),
+                    first_page_number_position=numbers.get(("footer", "first"))
+                    or numbers.get(("header", "first")),
                 )
             )
         return sections
@@ -296,13 +293,6 @@ class _Reader:
         return None
 
 
-def _is_body_section(element: etree._Element) -> bool:
-    """Skip old settings kept by tracked changes and sections inside tables and text boxes."""
-    if element.getparent().tag not in (W + "body", W + "pPr"):
-        return False
-    return not any(a.tag in (W + "tbl", W + "txbxContent") for a in element.iterancestors())
-
-
 def _blocks(parent: etree._Element) -> Iterator[etree._Element]:
     for child in parent:
         if child.tag in (W + "p", W + "tbl"):
@@ -311,13 +301,13 @@ def _blocks(parent: etree._Element) -> Iterator[etree._Element]:
             yield from _blocks(child)
 
 
-def _inline(parent: etree._Element) -> Iterator[etree._Element]:
+def inline_content(parent: etree._Element) -> Iterator[etree._Element]:
     """Runs and formulas of a paragraph, without deleted text and text boxes."""
     for child in parent:
         if child.tag in (W + "r", M + "oMath", M + "oMathPara"):
             yield child
         elif child.tag in INLINE_WRAPPERS:
-            yield from _inline(child)
+            yield from inline_content(child)
 
 
 def _has_figure(element: etree._Element) -> bool:

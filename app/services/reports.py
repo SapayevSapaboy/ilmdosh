@@ -6,8 +6,9 @@ from typing import Any
 
 from app.i18n import load_locale, translate
 from docengine.checker import CheckResult
+from docengine.fixes import FixResult, NumberChange
 from docengine.issues import Issue, Location, Severity
-from docengine.report import ReportContent, ReportRow
+from docengine.report import ChangeContent, ReportContent, ReportRow, ReportTable
 
 SHOWN_PLACES = 3
 
@@ -22,11 +23,15 @@ class TemplateSource:
 
 def describe(issue: Issue, lang: str) -> str:
     """The message without its places."""
-    params = {name: _value(name, value, lang) for name, value in issue.params.items()}
-    message = translate(issue.message_key, lang).format(**params)
+    message = _base_message(issue, lang)
     if issue.count > 1:
         return translate("report.count", lang).format(message=message, count=issue.count)
     return message
+
+
+def _base_message(issue: Issue, lang: str) -> str:
+    params = {name: _value(name, value, lang) for name, value in issue.params.items()}
+    return translate(issue.message_key, lang).format(**params)
 
 
 def describe_place(location: Location, lang: str, with_excerpt: bool = True) -> str:
@@ -48,11 +53,7 @@ def build_content(result: CheckResult, source: TemplateSource, lang: str) -> Rep
         return translate(f"report.{key}", lang)
 
     issues = [issue for issue in result.issues if issue.severity != Severity.INFO]
-    details = [(text("university"), source.university)]
-    if source.name:
-        details.append((text("source"), source.name))
-    shown_date = source.date.strftime("%d.%m.%Y") if source.date else text("source_date_unknown")
-    details.append((text("source_date"), shown_date))
+    details = _source_details(source, lang)
     if result.page_count:
         details.append((text("pages"), str(result.page_count)))
 
@@ -85,6 +86,77 @@ def build_content(result: CheckResult, source: TemplateSource, lang: str) -> Rep
         ],
         notes=notes,
     )
+
+
+def build_changes(result: FixResult, source: TemplateSource, lang: str) -> ChangeContent:
+    """What was changed, where and how many times, and what the student still has to do."""
+
+    def text(key: str) -> str:
+        return translate(f"changes.{key}", lang)
+
+    notes = [] if source.approved else [translate("report.note_draft", lang)]
+    notes += [text("note_content"), text("note_update")]
+    fixed = [
+        (str(number), _base_message(issue, lang), str(issue.count), _places(issue, lang))
+        for number, issue in enumerate(result.fixed, 1)
+    ]
+    renumbered = [_number_row(change, lang) for change in result.numbers if change.new]
+    unclear = [_number_row(change, lang) for change in result.numbers if not change.new]
+    tables = [
+        ReportTable(
+            text("fixed") if fixed else text("nothing"),
+            (
+                text("column_number"),
+                text("column_what"),
+                text("column_count"),
+                text("column_where"),
+            ),
+            fixed,
+            (10, 88, 18, 64),
+        )
+    ]
+    header = (text("column_kind"), text("column_old"), text("column_new"), text("column_where"))
+    if renumbered:
+        tables.append(ReportTable(text("numbers"), header, renumbered, (50, 22, 22, 86)))
+    if unclear:
+        tables.append(ReportTable(text("unclear"), header, unclear, (50, 22, 22, 86)))
+    if result.remaining:
+        rows = [
+            (str(number), describe(issue, lang), _places(issue, lang))
+            for number, issue in enumerate(result.remaining, 1)
+        ]
+        columns = (text("column_number"), text("column_remaining"), text("column_where"))
+        tables.append(ReportTable(text("remaining"), columns, rows, (10, 96, 74)))
+    return ChangeContent(
+        title=text("title"),
+        details=_source_details(source, lang),
+        incomplete_title=translate("report.incomplete", lang) if result.incomplete else None,
+        incomplete=[_with_first_place(issue, lang) for issue in result.incomplete],
+        tables=tables,
+        notes=notes,
+    )
+
+
+def _number_row(change: NumberChange, lang: str) -> tuple[str, str, str, str]:
+    kind = f"{change.kind}_{'reference' if change.is_reference else 'caption'}"
+    return (
+        translate(f"changes.{kind}", lang),
+        change.old,
+        change.new or "?",
+        describe_place(change.location, lang),
+    )
+
+
+def _source_details(source: TemplateSource, lang: str) -> list[tuple[str, str]]:
+    def text(key: str) -> str:
+        return translate(f"report.{key}", lang)
+
+    details = [(text("university"), source.university)]
+    if source.name:
+        details.append((text("source"), source.name))
+    shown_date = source.date.strftime("%d.%m.%Y") if source.date else text("source_date_unknown")
+    details.append((text("source_date"), shown_date))
+    return details
 
 
 def _with_first_place(issue: Issue, lang: str) -> str:

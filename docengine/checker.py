@@ -46,7 +46,20 @@ def check_document(
 
     Without pages the result has no page numbers and the volume is not checked.
     """
-    package = DocxPackage(data)
+    context, findings = inspect(DocxPackage(data), config, locate_pages)
+    return summarize(context, findings)
+
+
+def summarize(context: Context, findings: list[Finding]) -> CheckResult:
+    return CheckResult(
+        group_findings(findings, context), context.pages.total if context.pages else None
+    )
+
+
+def inspect(
+    package: DocxPackage, config: TemplateConfig, locate_pages: PageLocator | None = None
+) -> tuple[Context, list[Finding]]:
+    """The analysed document and every single problem, before grouping."""
     document = read_document(package)
     if not any(isinstance(b, Paragraph) and b.text for b in document.blocks):
         raise DocumentError("empty")
@@ -58,8 +71,7 @@ def check_document(
             if exc.code != "render_failed":
                 raise
     context = Context(document, analyze(document, config), config, pages)
-    findings = [finding for rule in RULES for finding in rule.check(context)]
-    return CheckResult(group_findings(findings, context), pages.total if pages else None)
+    return context, [finding for rule in RULES for finding in rule.check(context)]
 
 
 def group_findings(findings: Iterable[Finding], context: Context) -> list[Issue]:
@@ -80,14 +92,14 @@ def group_findings(findings: Iterable[Finding], context: Context) -> list[Issue]
                 params=first.params,
                 auto_fixable=first.auto_fixable and first.severity != Severity.UNCERTAIN,
                 count=len(group),
-                locations=[_location(context, block) for block in sorted(blocks)[:MAX_LOCATIONS]],
+                locations=[locate(context, block) for block in sorted(blocks)[:MAX_LOCATIONS]],
             )
         )
     # The sort is stable, so issues of one severity keep the order of the rules.
     return sorted(issues, key=lambda issue: SEVERITY_ORDER.index(issue.severity))
 
 
-def _location(context: Context, index: int) -> Location:
+def locate(context: Context, index: int) -> Location:
     structure = context.structure
     heading = next(
         (h for h in reversed(structure.headings) if h.index <= index and h.numbers), None
