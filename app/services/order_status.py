@@ -1,0 +1,30 @@
+"""Which changes of the status of an order are allowed."""
+
+from app.models import Order
+from app.models.enums import OrderStatus
+
+S = OrderStatus
+TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
+    S.CREATED: {S.PAID, S.EXPIRED, S.CANCELLED, S.REFUND_PENDING},
+    # Money may arrive after the offer has ended.
+    S.EXPIRED: {S.PAID, S.REFUND_PENDING, S.REFUNDED},
+    S.CANCELLED: {S.REFUND_PENDING},
+    S.PAID: {S.DELIVERED, S.REFUND_PENDING, S.REFUNDED},
+    S.DELIVERED: {S.EXPIRED, S.REFUND_PENDING, S.REFUNDED},
+    S.REFUND_PENDING: {S.REFUNDED},
+    S.REFUNDED: set(),
+}
+
+
+class TransitionError(Exception):
+    """The status of an order cannot change this way."""
+
+
+def change_status(order: Order, status: OrderStatus) -> None:
+    if status not in TRANSITIONS[OrderStatus(order.status)]:
+        raise TransitionError(f"{order.status} -> {status}")
+    if status == S.PAID and order.paid_at is not None:
+        raise TransitionError("the order has been paid already")
+    order.status = status
+    if status in (S.EXPIRED, S.REFUNDED):
+        order.fingerprint = None  # It is not needed any more.

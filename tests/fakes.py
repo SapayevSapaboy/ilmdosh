@@ -2,6 +2,7 @@
 
 import io
 import itertools
+import os
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 
@@ -13,25 +14,44 @@ from aiogram.methods import (
     EditMessageText,
     GetFile,
     SendDocument,
+    SendMediaGroup,
     SendMessage,
 )
 from aiogram.types import CallbackQuery, Chat, Document, File, Message, Update, User
 from redis.asyncio import Redis
 
+from app.bot.context import Services
 from app.config import load_settings
 from app.db import create_engine, create_sessions
 from app.repositories.limits import LimitRepository
 from app.repositories.templates import TemplateRepository
 from app.services.catalog import CatalogService
 from app.services.checks import CheckService
+from app.services.fixes import FixService
+from app.services.fixing import FixProcessor
 from app.services.limits import DailyLimit
+from app.services.notices import NoticeService
+from app.services.orders import OrderService
+from app.services.payments import PaymentService
+from app.services.payments.click import ClickProvider
+from app.services.payments.payme import PaymeProvider
 from app.services.processing import CheckProcessor, EngineResult
 from app.services.templates import TemplateInput, TemplateService
 from app.services.users import UserService
+from app.tariffs import load_tariffs
 from docengine.issues import Issue, Location, Severity
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 SECRET_WORDS = "Maxfiy dissertatsiya matni"
+# Tests that run at the same time need different ones.
+TEST_REDIS_DB = int(os.environ.get("TEST_REDIS_DB", "15"))
+FIXED = EngineResult(
+    fixed=b"PK fixed",
+    changes=b"PK changes",
+    fixed_count=5,
+    remaining_count=2,
+    fingerprint=[1, 2, 3],
+)
 
 
 class FakeStorage:
@@ -55,9 +75,13 @@ class FakeStorage:
 class FakeQueue:
     def __init__(self) -> None:
         self.ids: list[int] = []
+        self.fixes: list[int] = []
 
     async def enqueue(self, check_id: int) -> None:
         self.ids.append(check_id)
+
+    async def enqueue_fix(self, fix_id: int) -> None:
+        self.fixes.append(fix_id)
 
 
 def issue(number: int = 1, **changes) -> Issue:
@@ -105,6 +129,44 @@ class World:
         self.catalog = CatalogService(sessions, use_drafts=True)
         self.checks = CheckService(sessions, self.storage, self.queue, self.limit)
         self.processor = self.processor_with()
+        self.tariffs = load_tariffs()
+        self.orders = OrderService(sessions, self.tariffs)
+        self.payments = PaymentService(sessions, self.queue, self.tariffs)
+        self.fixes = FixService(sessions, self.storage, self.queue, self.checks)
+        self.notices = NoticeService(sessions)
+        self.fix_engine = FakeEngine()
+        self.fix_engine.result = FIXED
+        self.fixer = FixProcessor(sessions, self.storage, self.queue, self.fix_engine, True)
+        self.click = ClickProvider(self.payments, 11, 22, "click-test-key")
+        self.payme = PaymeProvider(
+            self.payments, self.tariffs, "desk", "Login", "payme-test-key", True
+        )
+
+    def services(self, admin_id: int | None = None, **options) -> Services:
+        return Services(
+            self.users,
+            self.catalog,
+            self.checks,
+            self.orders,
+            self.fixes,
+            self.payments,
+            admin_id,
+            **options,
+        )
+
+    async def new_order(self, telegram_id: int = 1) -> int:
+        """A checked work and an unpaid order for it."""
+        user = await self.users.get(telegram_id, "uz")
+        template_id = await self.add_template(f"Universitet {telegram_id}")
+        check_id = await self.checks.submit(user.id, template_id, 55, b"file")
+        await self.processor.process(check_id)
+        return (await self.orders.create(await self.checks.view(check_id), user.id)).id
+
+    async def pay(self, order_id: int, transaction_id: str = "t1") -> None:
+        """Pay without the protocol of a provider."""
+        price = self.tariffs.fix.price
+        await self.payments.begin("test", transaction_id, order_id, price, exclusive=False)
+        await self.payments.complete("test", transaction_id, money_taken=True)
 
     def processor_with(self, **options) -> CheckProcessor:
         return CheckProcessor(
@@ -132,7 +194,7 @@ async def world(database):
     settings = load_settings()
     engine = create_engine(database[0])
     # A separate Redis database, so that the running bot is not disturbed.
-    redis = Redis(host=settings.redis_host, port=settings.redis_port, db=15)
+    redis = Redis(host=settings.redis_host, port=settings.redis_port, db=TEST_REDIS_DB)
     await redis.flushdb()
     try:
         yield World(create_sessions(engine), redis)
@@ -167,6 +229,8 @@ class FakeTelegram(BaseSession):
         if isinstance(method, (SendMessage, SendDocument)):
             chat = Chat(id=method.chat_id, type="private")
             return Message(message_id=next(self._ids), date=NOW, chat=chat).as_(bot)
+        if isinstance(method, SendMediaGroup):
+            return []
         return True
 
 
@@ -205,8 +269,8 @@ class Student:
         )
         return await self._feed(message=self._message(document=document))
 
-    async def press(self, data: str, message_id: int = 500) -> list:
-        message = Message(message_id=message_id, date=NOW, chat=self._chat, text="old")
+    async def press(self, data: str, message_id: int = 500, text: str = "old") -> list:
+        message = Message(message_id=message_id, date=NOW, chat=self._chat, text=text)
         callback = CallbackQuery(
             id="1", from_user=self._user, chat_instance="1", message=message, data=data
         )
@@ -219,7 +283,9 @@ class Student:
 
 def buttons(method) -> dict[str, str]:
     """Texts of inline buttons with their data."""
-    return {b.text: b.callback_data for row in method.reply_markup.inline_keyboard for b in row}
+    return {
+        b.text: b.callback_data or b.url for row in method.reply_markup.inline_keyboard for b in row
+    }
 
 
 def text_of(method) -> str:

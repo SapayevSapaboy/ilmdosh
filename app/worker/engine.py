@@ -55,7 +55,13 @@ async def _stop(process: asyncio.subprocess.Process) -> None:
 def _write_job(folder: Path, job: EngineJob) -> None:
     source = asdict(job.source)
     source["date"] = job.source.date.isoformat() if job.source.date else None
-    body = {"config": job.config.to_json(), "source": source, "lang": job.lang}
+    body = {
+        "config": job.config.to_json(),
+        "source": source,
+        "lang": job.lang,
+        "fix": job.fix,
+        "fingerprint": job.fingerprint,
+    }
     (folder / "job.json").write_text(json.dumps(body), encoding="utf-8")
     (folder / "source").write_bytes(job.data)
 
@@ -70,6 +76,12 @@ def _read_result(folder: Path) -> EngineResult:
         if "detail" in result:
             logger.error("The check process failed: %s", result["detail"])
         return EngineResult(error=result["error"])
+    if "fixed_count" in result:
+        return EngineResult(
+            fixed=(folder / "fixed.docx").read_bytes(),
+            changes=(folder / "changes.docx").read_bytes(),
+            **result,
+        )
     return EngineResult(
         issues=[_issue(issue) for issue in result["issues"]],
         page_count=result["page_count"],

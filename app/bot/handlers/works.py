@@ -8,16 +8,12 @@ from aiogram.types import BufferedInputFile, CallbackQuery, Message
 from app.bot import keyboards
 from app.bot.context import Services, Texts, edit
 from app.bot.keyboards import AnswerButton, WorkButton
-from app.bot.messages import work_text, works_text
+from app.bot.messages import money, orders_text, work_text, works_text
 from app.models.enums import CheckStatus
-from app.services.checks import FIX_PRICE
+from app.services.checks import CheckRefused
 from app.services.users import UserView
 
 router = Router()
-
-
-def price(amount: int) -> str:
-    return f"{amount:,}".replace(",", " ")
 
 
 @router.message(F.text.in_(keyboards.menu_texts("works")))
@@ -26,7 +22,20 @@ async def show_works(
 ) -> None:
     await state.clear()
     works = await services.checks.works(user.id)
-    await message.answer(works_text(works, t.lang), reply_markup=keyboards.works(works, t.lang))
+    bought = await services.orders.bought(user.id)
+    fixable = {
+        view.id
+        for view in works
+        if view.document_id not in bought and services.price_for(view) is not None
+    }
+    markup = keyboards.works(works, fixable, t.lang)
+    await message.answer(works_text(works, t.lang), reply_markup=markup)
+    orders = await services.orders.paid(user.id)
+    if orders:
+        latest = {order.id: await services.fixes.latest(order.id, user.id) for order in orders}
+        with_files = {order_id for order_id, fix in latest.items() if fix}
+        markup = keyboards.orders(orders, with_files, t.lang)
+        await message.answer(orders_text(orders, t.lang), reply_markup=markup)
 
 
 @router.callback_query(WorkButton.filter(F.action == "report"))
@@ -80,7 +89,11 @@ async def delete(
     bot: Bot,
 ) -> None:
     view = await services.checks.view(callback_data.check_id, user.id)
-    deleted = await services.checks.delete(view.document_id, user.id) if view else None
+    try:
+        deleted = await services.checks.delete(view.document_id, user.id) if view else None
+    except CheckRefused as exc:
+        await callback.answer(t(f"bot.refused_{exc.code}"), show_alert=True)
+        return
     await callback.answer()
     if deleted is None:
         await edit(callback, t("bot.work_gone"))
@@ -104,13 +117,19 @@ async def receive_answer(
     services: Services,
 ) -> None:
     question = callback_data.question
+    price = services.orders.tariff.price
     values = {question: callback_data.yes}
+    if question == "would_buy":
+        values["price"] = price
     if not await services.checks.answer(callback_data.check_id, user.id, **values):
         await callback.answer(t("bot.work_gone"), show_alert=True)
         return
     await callback.answer()
-    if question == "useful":
-        caption = t("bot.ask_would_buy", price=price(FIX_PRICE))
+    view = await services.checks.view(callback_data.check_id, user.id)
+    if question == "useful" and view and services.price_for(view) is not None:
+        caption, markup = t("bot.thanks"), keyboards.buy(view.id, t.lang, price)
+    elif question == "useful":
+        caption = t("bot.ask_would_buy", price=money(price))
         markup = keyboards.question("would_buy", callback_data.check_id, t.lang)
     else:
         caption, markup = t("bot.thanks"), None

@@ -33,6 +33,16 @@ class Settings(BaseSettings):
     # Telegram id of the administrator who is told about new requests.
     admin_telegram_id: int | None = None
 
+    # Test mode: Payme's sandbox, and only the administrator is offered to buy.
+    payment_test_mode: bool = True
+    # A provider is used only when all of its values are set.
+    click_service_id: int | None = None
+    click_merchant_id: int | None = None
+    click_secret_key: SecretStr | None = None
+    payme_merchant_id: str | None = None
+    payme_login: str | None = None
+    payme_key: SecretStr | None = None
+
     log_level: str = "INFO"
 
     @property

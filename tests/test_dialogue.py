@@ -4,14 +4,19 @@ import pytest
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.redis import RedisStorage
-from aiogram.methods import CopyMessage, EditMessageText, SendDocument, SendMessage
+from aiogram.methods import (
+    CopyMessage,
+    EditMessageText,
+    SendDocument,
+    SendMediaGroup,
+    SendMessage,
+)
 from redis.asyncio import Redis
 from sqlalchemy import text
 
-from app.bot.context import Services
 from app.bot.main import build_dispatcher
 from app.bot.messages import MAX_LENGTH, summary
-from app.bot.progress import ProgressNotifier
+from app.bot.progress import FixNotifier, NoticeNotifier, ProgressNotifier
 from app.config import load_settings
 from app.i18n import translate
 from app.services.processing import EngineResult
@@ -37,7 +42,7 @@ def uz(key, **params):
 
 
 def student(dispatcher, w, **options) -> Student:
-    return Student(dispatcher, Services(w.users, w.catalog, w.checks, ADMIN), **options)
+    return Student(dispatcher, w.services(ADMIN), **options)
 
 
 async def agree(s: Student) -> None:
@@ -79,7 +84,7 @@ async def test_whole_way_from_start_to_feedback(database, dispatcher):
         [accepted] = await s.send_file("ish.DOCX")
         assert text_of(accepted) == uz("bot.status_queued")
         [check_id] = w.queue.ids
-        notifier = ProgressNotifier(s.bot, w.checks)
+        notifier = ProgressNotifier(s.bot, w.services(ADMIN))
         before = len(s.telegram.sent)
         await notifier.tick()
         assert len(s.telegram.sent) == before  # Nothing has changed yet.
@@ -227,7 +232,7 @@ async def test_failed_check_can_be_repeated(database, dispatcher):
         await s.send_file("ish.docx")
         good, w.engine.result = w.engine.result, EngineResult(error="render_failed")
         await w.processor.process(w.queue.ids[0])
-        notifier = ProgressNotifier(s.bot, w.checks)
+        notifier = ProgressNotifier(s.bot, w.services(ADMIN))
         await notifier.tick()
         failed = s.telegram.sent[-1]
         assert uz("error.render_failed") in text_of(failed)
@@ -336,7 +341,7 @@ async def test_progress_survives_telegram_errors(database, dispatcher, caplog):
         await choose(s)
         await s.send_file("ish.docx")
         await w.processor.process(w.queue.ids[0])
-        notifier = ProgressNotifier(s.bot, w.checks)
+        notifier = ProgressNotifier(s.bot, w.services(ADMIN))
         method = SendMessage(chat_id=7, text="x")
 
         s.telegram.fail_on = {EditMessageText: TelegramNetworkError(method, "42:TEST")}
@@ -361,7 +366,7 @@ async def test_blocked_bot_does_not_stop_the_others(database, dispatcher):
         await w.processor.process(w.queue.ids[0])
         method = SendMessage(chat_id=7, text="x")
         s.telegram.fail_on = {SendDocument: TelegramForbiddenError(method, "blocked")}
-        await ProgressNotifier(s.bot, w.checks).tick()
+        await ProgressNotifier(s.bot, w.services(ADMIN)).tick()
         assert not await w.checks.not_shown()
 
 
@@ -427,3 +432,119 @@ async def test_long_summary_fits_into_a_message(database, dispatcher):
         await w.processor.process(check_id)
         message = summary(await w.checks.view(check_id))
         assert "\n10. " in message and "\n11. " not in message
+
+
+async def test_buying_a_fixed_file(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test davlat universiteti")
+        options = {"providers": {"click": w.click, "payme": w.payme}, "payment_test_mode": False}
+        services = w.services(ADMIN, bot_link="https://t.me/test_bot", **options)
+        s = Student(dispatcher, services)
+        await agree(s)
+        await choose(s)
+        await s.send_file("ish.docx")
+        await w.processor.process(w.queue.ids[0])
+        await ProgressNotifier(s.bot, services).tick()
+        report = s.telegram.sent[-1]
+        assert list(buttons(report)) == ["Ha", "Yo'q", uz("button.buy", price="49 000")]
+        [thanks] = await s.press(buttons(report)["Ha"])
+        assert text_of(thanks) == uz("bot.thanks")
+
+        [order] = await s.press(next(iter(buttons(thanks).values())))
+        assert "№1" in text_of(order) and "49 000" in text_of(order)
+        links = list(buttons(order).values())
+        assert links[0].startswith("https://my.click.uz/") and "test.paycom.uz" in links[1]
+
+        await w.pay(1)
+        notifier = FixNotifier(s.bot, services)
+        before = len(s.telegram.sent)
+        await notifier.tick()
+        # A paid work cannot be deleted while it is being fixed.
+        await s.press("work:delete:1")
+        assert s.alerts[-1] == uz("bot.refused_fixing")
+        await w.fixer.process(w.queue.fixes[0])
+        await notifier.tick()
+        await notifier.tick()
+        paid, done, files = s.telegram.sent[before:][0], *s.telegram.sent[-2:]
+        assert isinstance(paid, SendMessage) and "№1" in paid.text
+        assert isinstance(done, EditMessageText) and ": 5 ta" in done.text
+        assert isinstance(files, SendMediaGroup)
+        assert [m.media.data for m in files.media] == [b"PK fixed", b"PK changes"]
+
+        # A new version.
+        [ask] = await s.press(next(iter(buttons(done).values())))
+        assert "3 ta" in text_of(ask)
+        [wrong] = await s.send_file("ish.pdf")
+        assert text_of(wrong) == uz("bot.file_pdf")
+        [accepted] = await s.send_file("ish2.docx")
+        assert text_of(accepted) == uz("bot.fix_queued")
+        await w.fixer.process(w.queue.fixes[1])
+        await notifier.tick()
+        assert isinstance(s.telegram.sent[-1], SendMediaGroup)
+
+        works, orders = await s.write(uz("button.works"))
+        assert uz("button.fix_work", number=1) not in buttons(works)
+        assert "2 marta" in text_of(orders)
+        found = buttons(orders)
+        [again] = await s.press(found[uz("button.fixed_file", number=1)])
+        assert isinstance(again, SendMediaGroup)
+        [sure] = await s.press(found[uz("button.delete_files", number=1)])
+        [deleted] = await s.press(buttons(sure)[uz("button.delete_now")])
+        assert text_of(deleted) == uz("bot.deleted")
+        assert w.storage.files == {}
+
+
+async def test_only_the_administrator_buys_in_test_mode(database, dispatcher):
+    async with world(database) as w:
+        await w.new_order(7)
+        services = w.services(ADMIN, providers={"click": w.click})
+        s = Student(dispatcher, services)
+        await agree(s)
+        assert await s.press("buy:1") == []
+        assert s.alerts == [uz("bot.order_nothing")]
+        # Buttons of the administrator do nothing for others.
+        assert await s.press("admin:refund_sure:1") == []
+        assert s.alerts[-1] == uz("bot.start_again")
+
+        await w.new_order(ADMIN)
+        admin = Student(dispatcher, services, user_id=ADMIN)
+        await agree(admin)
+        [order] = await admin.press("buy:2")
+        assert "№2" in text_of(order)
+
+
+async def test_refund_is_confirmed_by_the_administrator(database, dispatcher):
+    async with world(database) as w:
+        order_id = await w.new_order(7)
+        services = w.services(ADMIN)
+        await w.pay(order_id)
+        w.fix_engine.result = EngineResult(error="integrity")
+        await w.fixer.process(w.queue.fixes[0])
+        admin = Student(dispatcher, services, user_id=ADMIN)
+        await agree(admin)
+        await FixNotifier(admin.bot, services).tick()
+        assert uz("bot.fix_failed_refund", number=order_id) in admin.telegram.sent[-1].text
+
+        # Nothing is lost while the administrator is unknown or unreachable.
+        await NoticeNotifier(admin.bot, w.notices, None).tick()
+        notifier = NoticeNotifier(admin.bot, w.notices, ADMIN)
+        sent = admin.telegram.sent
+        admin.telegram.fail_on[SendMessage] = TelegramForbiddenError(sent[-1], "blocked")
+        await notifier.tick()
+        admin.telegram.fail_on.clear()
+        assert len(await w.notices.unsent(with_admin=True)) == 1
+        await NoticeNotifier(admin.bot, w.notices, ADMIN).tick()
+        notice = admin.telegram.sent[-1]
+        assert notice.chat_id == ADMIN and "49 000" in notice.text
+
+        [sure] = await admin.press(next(iter(buttons(notice).values())), text=notice.text)
+        assert (await w.payments.find("test", "t1")).status == "refund_pending"
+        data = buttons(sure)[uz("button.admin_refund_sure")]
+        [done] = await admin.press(data, text=notice.text)
+        assert uz("admin.refund_sure") in done.text
+        assert (await w.payments.find("test", "t1")).status == "refunded"
+        [again] = await admin.press(data, text=notice.text)
+        assert uz("admin.already") in again.text
+        await notifier.tick()
+        assert admin.telegram.sent[-1].chat_id == 7
+        assert "49 000" in admin.telegram.sent[-1].text

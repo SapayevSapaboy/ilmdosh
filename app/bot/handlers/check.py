@@ -47,6 +47,18 @@ def suffix_of(document: Document) -> str:
     return "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
 
 
+def refusal(document: Document) -> str | None:
+    """Why this file cannot be a dissertation: the key of the text."""
+    suffix = suffix_of(document)
+    if suffix == ".pdf" or document.mime_type == "application/pdf":
+        return "bot.file_pdf"
+    if suffix not in (".doc", ".docx"):
+        return "bot.file_wrong_type"
+    if (document.file_size or 0) > MAX_FILE_BYTES:
+        return "bot.file_too_large"
+    return None
+
+
 @router.message(F.text.in_(keyboards.menu_texts("check")))
 async def start_check(
     message: Message, state: FSMContext, user: UserView, t: Texts, services: Services
@@ -173,15 +185,8 @@ async def receive_file(
     message: Message, state: FSMContext, user: UserView, t: Texts, services: Services, bot: Bot
 ) -> None:
     document = message.document
-    suffix = suffix_of(document)
-    if suffix == ".pdf" or document.mime_type == "application/pdf":
-        await message.answer(t("bot.file_pdf"))
-        return
-    if suffix not in (".doc", ".docx"):
-        await message.answer(t("bot.file_wrong_type"))
-        return
-    if (document.file_size or 0) > MAX_FILE_BYTES:
-        await message.answer(t("bot.file_too_large"))
+    if key := refusal(document):
+        await message.answer(t(key))
         return
     template_id = (await state.get_data()).get("template_id")
     if template_id is None:

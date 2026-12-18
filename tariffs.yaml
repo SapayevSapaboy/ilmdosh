@@ -1,0 +1,25 @@
+# Tariflar. Narx so'mda. O'zgartirgach: docker compose up -d --build --wait
+# enabled: false bo'lgan tarif sotilmaydi (plan va bundle 7-bosqichda ochiladi).
+fix:
+  enabled: true
+  price: 49000
+  days: 14
+  uploads: 3 # Birinchi tuzatishdan keyingi qayta yuklashlar.
+plan:
+  enabled: false
+  price: 39000
+  days: 30
+  topics: 3
+bundle:
+  enabled: false
+  price: 79000
+  days: 30
+  uploads: 3
+  topics: 3
+
+# Payme cheki uchun soliq ma'lumotlari. Bo'sh tursa, chekka mahsulot ma'lumoti yuborilmaydi.
+# Qiymatlarni buxgalter yoki Payme mutaxassisi bilan aniqlang.
+fiscal:
+  ikpu:
+  package_code:
+  vat_percent:

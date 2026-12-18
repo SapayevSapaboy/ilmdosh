@@ -4,21 +4,27 @@ import logging
 from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.base import BaseEventIsolation, BaseStorage
 from aiogram.fsm.storage.redis import RedisEventIsolation, RedisStorage
-from arq import create_pool
+from arq import ArqRedis, create_pool
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.bot.context import Services
 from app.bot.handlers import build_router
 from app.bot.heartbeat import beat
-from app.bot.progress import ProgressNotifier
-from app.config import get_settings
+from app.bot.progress import FixNotifier, NoticeNotifier, ProgressNotifier
+from app.config import Settings, get_settings
 from app.db import create_engine, create_sessions
-from app.queue import ArqCheckQueue, redis_settings
+from app.queue import ArqWorkQueue, redis_settings
 from app.repositories.limits import LimitRepository
 from app.services.catalog import CatalogService
 from app.services.checks import CheckService
+from app.services.fixes import FixService
 from app.services.limits import DailyLimit
+from app.services.notices import NoticeService
+from app.services.orders import OrderService
+from app.services.payments import PaymentService, build_providers
 from app.services.users import UserService
 from app.storage import S3Storage
+from app.tariffs import load_tariffs
 
 # A dialogue that is left unfinished is forgotten after this time.
 STATE_SECONDS = 14 * 24 * 3600
@@ -36,31 +42,48 @@ def build_dispatcher(
     return dispatcher
 
 
+def build_services(
+    settings: Settings, engine: AsyncEngine, redis: ArqRedis, bot_link: str
+) -> Services:
+    sessions, files, tariffs = create_sessions(engine), S3Storage(settings), load_tariffs()
+    queue = ArqWorkQueue(redis)
+    checks = CheckService(sessions, files, queue, DailyLimit(LimitRepository(redis)))
+    payments = PaymentService(sessions, queue, tariffs)
+    return Services(
+        users=UserService(sessions, files),
+        catalog=CatalogService(sessions, settings.use_draft_templates),
+        checks=checks,
+        orders=OrderService(sessions, tariffs),
+        fixes=FixService(sessions, files, queue, checks),
+        payments=payments,
+        admin_id=settings.admin_telegram_id,
+        providers=build_providers(settings, payments, tariffs),
+        payment_test_mode=settings.payment_test_mode,
+        bot_link=bot_link,
+    )
+
+
 async def main() -> None:
     settings = get_settings()
     logging.basicConfig(level=settings.log_level)
     engine = create_engine(settings.database_url)
     redis = await create_pool(redis_settings(settings))
-    sessions, files = create_sessions(engine), S3Storage(settings)
-    checks = CheckService(sessions, files, ArqCheckQueue(redis), DailyLimit(LimitRepository(redis)))
-    services = Services(
-        users=UserService(sessions, files),
-        catalog=CatalogService(sessions, settings.use_draft_templates),
-        checks=checks,
-        admin_id=settings.admin_telegram_id,
-    )
-    dispatcher = build_dispatcher(
-        RedisStorage(redis, state_ttl=STATE_SECONDS, data_ttl=STATE_SECONDS),
-        RedisEventIsolation(redis, lock_kwargs={"timeout": LOCK_SECONDS}),
-        services,
-    )
     try:
         async with Bot(settings.bot_token.get_secret_value()) as bot:
-            await bot.get_me()  # Fail fast on a rejected token.
-            tasks = [
-                asyncio.create_task(beat()),
-                asyncio.create_task(ProgressNotifier(bot, checks).run()),
+            me = await bot.get_me()  # Also fails fast on a rejected token.
+            services = build_services(settings, engine, redis, f"https://t.me/{me.username}")
+            dispatcher = build_dispatcher(
+                RedisStorage(redis, state_ttl=STATE_SECONDS, data_ttl=STATE_SECONDS),
+                RedisEventIsolation(redis, lock_kwargs={"timeout": LOCK_SECONDS}),
+                services,
+            )
+            notices = NoticeService(create_sessions(engine))
+            notifiers = [
+                ProgressNotifier(bot, services),
+                FixNotifier(bot, services),
+                NoticeNotifier(bot, notices, settings.admin_telegram_id),
             ]
+            tasks = [asyncio.create_task(work) for work in (beat(), *(n.run() for n in notifiers))]
             try:
                 await dispatcher.start_polling(bot, tasks_concurrency_limit=MAX_UPDATES_AT_ONCE)
             finally:

@@ -32,6 +32,31 @@ class OrderStatus(StrEnum):
     REFUNDED = "refunded"
 
 
+class PaymentStatus(StrEnum):
+    PENDING = "pending"
+    PAID = "paid"
+    CANCELLED = "cancelled"
+    REFUND_PENDING = "refund_pending"
+    REFUNDED = "refunded"
+
+
+class FixStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    # The administrator decides whether it is the same work.
+    REVIEW = "review"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class NoticeKind(StrEnum):
+    ADMIN_REFUND = "admin_refund"
+    ADMIN_REVIEW = "admin_review"
+    ADMIN_REFUNDED = "admin_refunded"
+    STUDENT_REFUND = "student_refund"
+    STUDENT_REFUNDED = "student_refunded"
+
+
 def enum_column(enum: type[StrEnum], name: str) -> Enum:
     """Store enum values as text guarded by a CHECK constraint."""
     return Enum(

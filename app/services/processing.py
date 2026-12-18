@@ -10,7 +10,7 @@ from app.db import Sessions
 from app.logs import log_failure
 from app.models import Document
 from app.models.enums import CheckStatus
-from app.queue import CheckQueue
+from app.queue import WorkQueue
 from app.repositories.checks import ACTIVE, CheckRepository
 from app.repositories.templates import TemplateRepository
 from app.repositories.users import UserRepository
@@ -38,6 +38,10 @@ class EngineJob:
     config: TemplateConfig
     source: TemplateSource
     lang: str
+    # Fix the file instead of reporting its problems.
+    fix: bool = False
+    # The work that was paid for, to compare the file with.
+    fingerprint: list[int] | None = None
 
 
 @dataclass(frozen=True)
@@ -49,9 +53,35 @@ class EngineResult:
     page_count: int | None = None
     converted: bool = False
     report: bytes = b""
+    # Only after fixing.
+    fixed: bytes = b""
+    changes: bytes = b""
+    fixed_count: int = 0
+    remaining_count: int = 0
+    fingerprint: list[int] = field(default_factory=list)
+    similarity: float | None = None
 
 
 Engine = Callable[[EngineJob], Awaitable[EngineResult]]
+
+
+async def load_job(
+    sessions: Sessions,
+    storage: Storage,
+    document: Document,
+    use_drafts: bool,
+    fix: bool = False,
+    fingerprint: list[int] | None = None,
+) -> EngineJob:
+    async with sessions() as session:
+        repository = TemplateRepository(session)
+        resolved = await TemplateService(repository, use_drafts).resolve_chosen(
+            document.template_id
+        )
+        source = await source_of(resolved.template, repository)
+        user = await UserRepository(session).get(document.user_id)
+    data = await storage.get(document.file_key)
+    return EngineJob(data, resolved.config, source, user.lang, fix, fingerprint)
 
 
 class CheckProcessor:
@@ -59,7 +89,7 @@ class CheckProcessor:
         self,
         sessions: Sessions,
         storage: Storage,
-        queue: CheckQueue,
+        queue: WorkQueue,
         limit: DailyLimit,
         engine: Engine,
         use_drafts: bool,
@@ -82,7 +112,9 @@ class CheckProcessor:
             check.status, check.started_at = CheckStatus.RUNNING, utc_now()
         try:
             async with asyncio.timeout(self._timeout):
-                result = await self._engine(await self._job(document))
+                result = await self._engine(
+                    await load_job(self._sessions, self._storage, document, self._use_drafts)
+                )
             if result.error is None:
                 await self._finish(check_id, document.file_key, result)
                 return
@@ -93,16 +125,6 @@ class CheckProcessor:
             log_failure(logger, f"Check {check_id}", exc)
             error = "internal"
         await self.fail(check_id, error)
-
-    async def _job(self, document: Document) -> EngineJob:
-        async with self._sessions() as session:
-            repository = TemplateRepository(session)
-            templates = TemplateService(repository, self._use_drafts)
-            resolved = await templates.resolve_chosen(document.template_id)
-            source = await source_of(resolved.template, repository)
-            user = await UserRepository(session).get(document.user_id)
-        data = await self._storage.get(document.file_key)
-        return EngineJob(data, resolved.config, source, user.lang)
 
     async def _finish(self, check_id: int, file_key: str, result: EngineResult) -> None:
         report_key = f"{file_key.rsplit('/', 1)[0]}/report.pdf"

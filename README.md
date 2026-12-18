@@ -36,6 +36,40 @@ Fayl nomi: `<otm>.<til>.yaml`, til: `uz-latn`, `uz-cyrl`, `ru`, `kaa` yoki `en`.
 
 `ADMIN_TELEGRAM_ID` ga o'z raqamli ID'ingizni yozsangiz, yangi OTM so'rovlari botdan sizga keladi. `.env` o'zgargach: `docker compose up -d --wait`.
 
+## To'lov
+
+Narx va muddatlar `tariffs.yaml` da, kalitlar faqat `.env` da. O'zgartirgach: `docker compose up -d --build --wait`.
+
+| `.env` qiymati | Qayerdan olinadi |
+|---|---|
+| `CLICK_SERVICE_ID`, `CLICK_MERCHANT_ID`, `CLICK_SECRET_KEY` | Click bilan shartnoma, merchant kabineti |
+| `PAYME_MERCHANT_ID`, `PAYME_KEY` | Payme Business kabineti, kassa sozlamalari (sinovda `TEST_KEY`) |
+| `PAYME_LOGIN` | Hujjatda yozilmagan, Payme texnik mutaxassisidan so'raladi |
+
+Uchala qiymati to'ldirilmagan provayder o'chiq turadi. `PAYMENT_TEST_MODE=true` bo'lsa, sotib olish faqat `ADMIN_TELEGRAM_ID` egasiga ko'rinadi.
+
+Kabinetda kiritiladigan manzillar (HTTPS va internetdan ochiq bo'lishi shart):
+
+- Click: Prepare `https://<domen>/payments/click/prepare`, Complete `https://<domen>/payments/click/complete`
+- Payme: `https://<domen>/payments/payme`, hisob maydoni nomi `order_id`
+
+**Kompyuterda, pulsiz sinash.** `.env` ga istalgan sinov qiymatlarini yozing (masalan, `CLICK_SERVICE_ID=1`, `CLICK_MERCHANT_ID=1`, `CLICK_SECRET_KEY=test`), o'z `ADMIN_TELEGRAM_ID` ingizni qo'ying. Botda buyurtma bering va undagi raqamni yozing:
+
+```powershell
+docker compose exec bot python -m app.simulate_payment 1 --provider click
+docker compose exec bot python -m app.simulate_payment 1 --provider click --cancel   # to'lab, keyin qaytarish
+```
+
+**Provayder sinovi.** Payme: https://test.paycom.uz. Click'da alohida sinov muhiti yo'q, hujjatidagi 15 ta Postman ssenariysi o'z serveringizga yuboriladi. Buyurtma bir marta to'lanadi, shuning uchun har to'lov ssenariysiga yangi buyurtma va yangi `click_trans_id` kerak.
+
+**Pul qaytarish.** Dastur pulni o'zi qaytarmaydi. Administratorga xabar keladi, u pulni provayder kabinetida qaytaradi va "Pulni qaytardim" tugmasini bosadi. Provayder qaytarish haqida o'zi xabar yuborsa, holat avtomatik yangilanadi. Click to'lovni faqat joriy hisobot oyida bekor qiladi.
+
+Kutilayotgan qaytarishlar:
+
+```powershell
+docker compose exec postgres psql -U ilmdosh -c "SELECT order_id, provider, transaction_id, reference, amount FROM payments WHERE status = 'refund_pending'"
+```
+
 ## Javoblar statistikasi
 
 Hisobot ostidagi ikki savolga javoblar, har bir talaba bir marta sanaladi:

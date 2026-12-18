@@ -166,7 +166,7 @@ async def test_files_are_deleted_after_14_days(database):
         new = await w.checks.submit(user_id, template_id, 55, b"new")
         await w.processor.process(new)
         assert await w.checks.answer(old, user_id, useful=True)
-        assert await w.checks.answer(old, user_id, would_buy=False)
+        assert await w.checks.answer(old, user_id, would_buy=False, price=49_000)
         view = await w.checks.view(old)
         assert timedelta(days=13, hours=23) < view.delete_at - view.created_at
         assert view.delete_at - view.created_at < timedelta(days=14, minutes=1)

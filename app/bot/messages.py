@@ -1,12 +1,18 @@
 """Longer messages of the bot. Plain text only, so names need no escaping."""
 
 from collections import Counter
+from datetime import datetime
 
+from app.bot.keyboards import money
 from app.i18n import translate
-from app.models.enums import CheckStatus
+from app.models.enums import CheckStatus, FixStatus, OrderStatus
 from app.services.checks import KEEP_DAYS, CheckView
+from app.services.fixes import FixView
 from app.services.limits import TASHKENT
+from app.services.notices import NoticeView
+from app.services.orders import OrderView, fixable
 from app.services.reports import TemplateSource, describe, describe_place
+from app.tariffs import Tariff
 from docengine.checker import INCOMPLETE_KEYS
 from docengine.issues import Issue, Severity
 
@@ -100,4 +106,76 @@ def work_text(view: CheckView, lang: str) -> str:
         name=view.source.university or translate("report.common", lang),
         state=translate(f"bot.work_{view.status.value}", lang).format(count=view.issues_count),
         until=view.delete_at.astimezone(TASHKENT).strftime("%d.%m.%Y"),
+    )
+
+
+def _time(moment: datetime) -> str:
+    return moment.astimezone(TASHKENT).strftime("%d.%m.%Y %H:%M")
+
+
+def order_text(order: OrderView, view: CheckView, tariff: Tariff, lang: str) -> str:
+    fixed, remaining = fixable(view)
+    text = translate("bot.order", lang).format(
+        number=order.id,
+        price=money(order.price),
+        fixed=fixed,
+        remaining=remaining,
+        days=tariff.days,
+        uploads=tariff.uploads,
+        until=_time(order.expires_at),
+    )
+    if not view.source.approved:
+        text += "\n\n⚠️ " + translate("report.note_draft", lang)
+    return text
+
+
+def orders_text(orders: list[OrderView], lang: str) -> str:
+    lines = [translate("bot.orders", lang)]
+    for order in orders:
+        state = translate(f"bot.order_{order.status.value}", lang)
+        if order.status == OrderStatus.DELIVERED:
+            state = state.format(count=order.attempts_left, until=_time(order.expires_at))
+        lines.append(f"№{order.id}. {state}")
+    return "\n\n".join(lines)
+
+
+def fix_text(view: FixView) -> str:
+    """The text of the progress message of a paid file."""
+
+    def text(key: str, **params) -> str:
+        return translate(f"bot.{key}", view.lang).format(number=view.order.id, **params)
+
+    if view.status == FixStatus.DONE:
+        done = text(
+            "fix_done",
+            fixed=view.fixed_count,
+            remaining=view.remaining_count,
+            until=_time(view.delete_at),
+        )
+        if not view.order.has_uploads:
+            return done
+        order = view.order
+        return f"{done}\n\n" + text(
+            "uploads_left", count=order.attempts_left, until=_time(order.expires_at)
+        )
+    if view.status == FixStatus.FAILED:
+        reason = "❌ " + translate(f"error.{view.error}", view.lang)
+        if view.error == "refunded":
+            return reason
+        advice = "fix_failed_refund" if view.is_first else "fix_failed_again"
+        return f"{reason}\n\n{text(advice)}"
+    if view.status == FixStatus.REVIEW:
+        return text("fix_review")
+    started = "fix_paid" if view.is_first else "fix_queued"
+    return text("fix_running" if view.status == FixStatus.RUNNING else started)
+
+
+def notice_text(view: NoticeView, lang: str) -> str:
+    return translate(f"notice.{view.kind.value}", lang).format(
+        order=view.order_id,
+        amount=money(view.amount) if view.amount is not None else "",
+        provider=(view.provider or "").capitalize(),
+        reference=view.reference or "",
+        similarity=round((view.similarity or 0) * 100),
+        student=view.telegram_id,
     )

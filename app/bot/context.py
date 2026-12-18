@@ -1,7 +1,7 @@
 """What every handler receives: services, the user and texts in the language of the user."""
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from aiogram import BaseMiddleware
@@ -12,7 +12,10 @@ from aiogram.types import CallbackQuery, Message, TelegramObject
 from app.bot import keyboards
 from app.i18n import translate
 from app.services.catalog import CatalogService
-from app.services.checks import CheckService
+from app.services.checks import CheckService, CheckView
+from app.services.fixes import FixService
+from app.services.orders import OrderService
+from app.services.payments import PaymentProvider, PaymentService
 from app.services.users import UserService
 
 # Handlers that work before the student has agreed to the terms.
@@ -24,7 +27,22 @@ class Services:
     users: UserService
     catalog: CatalogService
     checks: CheckService
+    orders: OrderService
+    fixes: FixService
+    payments: PaymentService
     admin_id: int | None = None
+    providers: dict[str, PaymentProvider] = field(default_factory=dict)
+    # Only the administrator can buy while payments are being tested.
+    payment_test_mode: bool = True
+    # Where a payment page returns the student.
+    bot_link: str = ""
+
+    def price_for(self, view: CheckView) -> int | None:
+        """The price of the fixed file, or None when it is not offered to this student."""
+        allowed = not self.payment_test_mode or view.telegram_id == self.admin_id
+        if self.providers and allowed and self.orders.offered(view):
+            return self.orders.tariff.price
+        return None
 
 
 class Texts:

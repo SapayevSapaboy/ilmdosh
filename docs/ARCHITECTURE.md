@@ -49,6 +49,31 @@ Bazada dissertatsiya so'zlari turmaydi: `issues` da faqat bet, bo'lim va sarlavh
 
 Asl fayl o'zgarmaydi. Tuzatuvchi yangi DOCX yaratadi, keyin matn, formula, rasm va izohlar oldingisi bilan solishtiriladi. Ruxsat etilmagan farq topilsa, `IntegrityError` qaytadi va fayl berilmaydi. Ruxsat etilgan farq faqat jurnalga yozilgan raqamlar, mundarija va bet raqamlari. Format `Ilmdosh ...` nomli yangi Word uslublariga yoziladi, muallif uslublari o'zgarmaydi. Keyin yangi fayl tekshiruvchidan qayta o'tadi.
 
+## Buyurtma va to'lov oqimi
+
+1. Bot tekshirilgan ish uchun buyurtma ochadi (`created`, 24 soat) va Click yoki Payme sahifasiga havola beradi.
+2. Provayder `app/api/payments.py` manziliga murojaat qiladi. `ClickProvider` va `PaymeProvider` imzo yoki parolni, summa va maydonlarni tekshiradi, umumiy mantiq `app/services/payments/core.py` da.
+3. Pul o'tgach, bitta tranzaksiyada to'lov `paid`, buyurtma `paid` bo'ladi va tuzatish ishi (`fixes`) yaratiladi. Keyin navbatga qo'yiladi; navbat ishlamasa, `recover` topadi.
+4. Worker faylni alohida jarayonda tuzatadi. Bot natijani yuborgach, buyurtma `delivered` bo'ladi.
+5. Muddat ichida yangi versiyalar qabul qilinadi. Muddat tugagach, buyurtma `expired`.
+
+```text
+created -> paid -> delivered -> expired
+created -> cancelled | expired          expired -> paid (kechikkan to'lov)
+paid, delivered, expired -> refund_pending -> refunded
+```
+
+To'liq jadval: `app/services/order_status.py`. Undan tashqari o'tish `TransitionError` beradi.
+
+- **Summa.** Baza va Click so'mda, Payme tiyinda. Aylantirish faqat `payme.py` da.
+- **Bir marta ochilish.** Har amal avval buyurtma qatorini qulflaydi. Bazada ham cheklov bor: `(provider, transaction_id)` yagona, bir buyurtmada bitta `paid` to'lov, bitta faol tuzatish.
+- **Ikkinchi to'lov.** Click pulni olib bo'lgan bo'lsa, javob muvaffaqiyatli bo'ladi va to'lov `refund_pending` ga o'tadi. Payme'ga rad javobi beriladi, pulni u o'zi qaytaradi.
+- **O'sha ishmi.** Birinchi fayldan so'z uchliklarining 400 ta hash'i saqlanadi, matnning o'zi emas. O'xshashlik 50% dan past bo'lsa, natija administrator ruxsatini kutadi. Buyurtma yopilgach, hash'lar o'chiriladi.
+- **Xabarlar.** Pul va ko'rik xabarlari `notices` ga o'sha tranzaksiyada yoziladi, bot ularni yuboradi. Administratorga xabar yuborib bo'lmasa, yo'qolmaydi, keyin qayta uriniladi.
+- **O'chirish.** Ish o'chirilsa yoki 14 kun o'tsa, tuzatilgan fayl ham o'chadi. Buyurtma va to'lov yozuvi hisob uchun qoladi.
+
+9-bosqichda: `/payments/payme` ga faqat Payme manzillaridan (185.234.113.1-15) ruxsat beriladi, HTTPS qo'yiladi.
+
 ## Reja oqimi
 
 Bot -> services -> AI provayderi. Manbalar faqat Crossref va OpenAlex dan. Bu oqim `documents` va S3 ga murojaat qilmaydi, shuning uchun dissertatsiya fayli AI ga tusha olmaydi.

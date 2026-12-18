@@ -10,13 +10,15 @@ from app.db import Sessions
 from app.logs import log_failure
 from app.models import Check, Document
 from app.models import Issue as IssueRow
-from app.models.enums import CheckStatus
-from app.queue import CheckQueue
+from app.models.enums import CheckStatus, FixStatus, OrderStatus
+from app.queue import WorkQueue
 from app.repositories.checks import ACTIVE, CheckRepository
+from app.repositories.orders import WORKING, OrderRepository
 from app.repositories.templates import TemplateRepository
 from app.repositories.users import UserRepository
 from app.services.catalog import source_of
 from app.services.limits import DailyLimit, utc_now
+from app.services.order_status import change_status
 from app.services.reports import SHOWN_PLACES, TemplateSource
 from app.storage import Storage
 from docengine.issues import Issue, Location, Severity
@@ -25,13 +27,12 @@ logger = logging.getLogger(__name__)
 
 KEEP_DAYS = 14
 WORKS_SHOWN = 10
-FIX_PRICE = 49_000
 # The same file may pass next time. Other errors need another file.
 RETRYABLE = {"timeout", "internal", "render_failed", "doc_failed"}
 
 
 class CheckRefused(Exception):
-    """The file is not accepted now. The code is "active" or "limit"."""
+    """Not possible now. The code is "active", "limit" or "fixing"."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -69,7 +70,7 @@ class Deleted:
 
 class CheckService:
     def __init__(
-        self, sessions: Sessions, storage: Storage, queue: CheckQueue, limit: DailyLimit
+        self, sessions: Sessions, storage: Storage, queue: WorkQueue, limit: DailyLimit
     ) -> None:
         self._sessions = sessions
         self._storage = storage
@@ -169,15 +170,35 @@ class CheckService:
         return await self._storage.get(view.report_key)
 
     async def delete(self, document_id: int, user_id: int | None = None) -> Deleted | None:
-        """Delete the files, then every record of the check. None when there is no such work."""
+        """Delete the files, then every record of the work. None when there is no such work.
+
+        Raises CheckRefused while a paid file is being fixed.
+        """
         async with self._sessions.begin() as session:
-            repository = CheckRepository(session)
+            repository, orders = CheckRepository(session), OrderRepository(session)
+            # Orders are locked before documents, as when a payment arrives.
+            related = await orders.locked_of_document(document_id)
             document = await repository.locked_document(document_id)
             if document is None or user_id not in (None, document.user_id):
                 return None
+            fixes = await orders.fixes_of_document(document_id)
+            if any(fix.status in WORKING for fix in fixes):
+                raise CheckRefused("fixing")
             checks = await repository.checks_of(document_id)
-            reports = [check.report_key for check in checks if check.report_key]
-            await self._storage.delete(document.file_key, *reports)
+            files = [document.file_key, *(check.report_key for check in checks)]
+            for fix in fixes:
+                files += [fix.result_key, fix.changes_key]
+            await self._storage.delete(*filter(None, files))
+            for order in related:
+                if order.status == OrderStatus.CREATED:
+                    change_status(order, OrderStatus.CANCELLED)
+                elif order.status == OrderStatus.PAID:
+                    # The fixed file was ready, but has not been sent yet.
+                    change_status(order, OrderStatus.DELIVERED)
+                reviewed = [
+                    f for f in fixes if f.order_id == order.id and f.status == FixStatus.REVIEW
+                ]
+                order.attempts_left += len(reviewed)
             active = [check for check in checks if check.status in ACTIVE]
             await repository.remove(document)
         if active:
@@ -193,6 +214,8 @@ class CheckService:
             try:
                 await self.delete(document_id)
                 count += 1
+            except CheckRefused:
+                pass  # It is being fixed now and is deleted the next time.
             except Exception as exc:  # The others must not wait for this one.
                 log_failure(logger, f"Deletion of document {document_id}", exc)
         return count
@@ -208,9 +231,7 @@ class CheckService:
                 row[0].shown_status = status.value
 
     async def answer(self, check_id: int, user_id: int, **values) -> bool:
-        """Save an answer under the report: useful=..., would_buy=..."""
-        if "would_buy" in values:
-            values["price"] = FIX_PRICE
+        """Save an answer under the report: useful=..., or would_buy=... with price=..."""
         async with self._sessions.begin() as session:
             row = await CheckRepository(session).locked(check_id)
             if row is None or row[1].user_id != user_id:
