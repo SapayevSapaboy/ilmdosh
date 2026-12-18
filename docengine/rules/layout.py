@@ -1,0 +1,262 @@
+"""Page setup, body text and headings."""
+
+from collections import Counter
+from collections.abc import Iterator
+from typing import Any
+
+from docengine.document import Paragraph, Run
+from docengine.issues import Finding, Severity
+from docengine.numbering import to_roman
+from docengine.rules.base import TEXT_ZONES, Context, differs, show
+from docengine.structure import Heading, Role, normalize, starts_page
+from docengine.template import Heading as HeadingFormat
+
+PAGE_SIZES_MM = {"A4": (210, 297)}
+MARGIN_TOLERANCE_MM = 1
+SIZE_TOLERANCE_MM = 2
+INDENT_TOLERANCE_MM = 1
+SPACING_TOLERANCE = 0.03
+POINT_TOLERANCE = 0.5
+# A few symbols in another font inside a paragraph are not a mistake.
+MISMATCH_SHARE = 0.2
+
+
+class PageRule:
+    def check(self, context: Context) -> Iterator[Finding]:
+        page = context.config.page
+        blocks = context.document.blocks
+        for number, section in enumerate(context.document.sections):
+            first = next((b.index for b in blocks if b.section == number), None)
+            if first is None:
+                continue
+            if page.size and section.width_mm and section.height_mm:
+                actual = sorted((section.width_mm, section.height_mm))
+                expected = PAGE_SIZES_MM[page.size]
+                if any(differs(a, e, SIZE_TOLERANCE_MM) for a, e in zip(actual, expected)):  # noqa: B905
+                    params = {
+                        "expected": page.size,
+                        "actual": f"{round(section.width_mm)}x{round(section.height_mm)} mm",
+                    }
+                    yield Finding("page", "page.size", block=first, params=params)
+            if section.is_landscape:
+                continue  # The sides of a rotated page swap, so they are not comparable.
+            for side in ("top", "bottom", "left", "right"):
+                expected_mm = getattr(page.margins, f"{side}_mm")
+                actual_mm = section.margins_mm.get(side)
+                if differs(actual_mm, expected_mm, MARGIN_TOLERANCE_MM):
+                    params = {
+                        "side": side,
+                        "expected": show(expected_mm),
+                        "actual": show(round(actual_mm, 1)),
+                    }
+                    yield Finding(
+                        "page", "page.margin", block=first, params=params, auto_fixable=True
+                    )
+        yield from self._page_numbers(context)
+
+    def _page_numbers(self, context: Context) -> Iterator[Finding]:
+        page = context.config.page
+        sections, blocks = context.document.sections, context.document.blocks
+        key = page.number_from_section
+        start = context.structure.section(key) if key else None
+        first = start.index if start else 0
+        if page.number_position is None or not blocks or not sections:
+            return
+
+        first_section = blocks[first].section
+        positions = {s.number_position for s in sections[first_section:]}
+        if None in positions:
+            params = {"expected": page.number_position}
+            yield Finding("page", "page.number_missing", params=params, auto_fixable=True)
+        for actual in sorted(p for p in positions if p and p != page.number_position):
+            params = {"expected": page.number_position, "actual": actual}
+            yield Finding("page", "page.number_position", params=params, auto_fixable=True)
+        if start is None:
+            return
+
+        if self._shown_before(context, first, first_section):
+            params = {"section": key}
+            yield Finding("page", "page.number_too_early", Severity.WARNING, params=params)
+        printed = context.printed_page(first)
+        if page.number_from_value and printed and printed != page.number_from_value:
+            params = {"section": key, "expected": page.number_from_value, "actual": printed}
+            yield Finding("page", "page.number_start", Severity.WARNING, first, params)
+
+    @staticmethod
+    def _shown_before(context: Context, first: int, first_section: int) -> bool:
+        blocks, sections = context.document.blocks, context.document.sections
+        if any(s.number_position and not s.title_page for s in sections[:first_section]):
+            return True
+        own = sections[first_section]
+        if not own.number_position:
+            return False
+        breaks = sum(
+            block.starts_page
+            for block in blocks[:first]
+            if block.section == first_section and block.index > 0
+        )
+        begins_here = not any(b.section == first_section for b in blocks[:first])
+        hidden_pages = 1 if own.title_page and not own.first_page_number_position else 0
+        return not begins_here and breaks + 1 > hidden_pages
+
+
+class BodyTextRule:
+    def check(self, context: Context) -> Iterator[Finding]:
+        body = context.config.body
+        for paragraph in context.paragraphs(TEXT_ZONES, Role.TEXT, Role.SUBHEADING):
+            is_text = context.structure.roles[paragraph.index] == Role.TEXT
+            yield from _font(paragraph, "text", body.font, body.size_pt)
+            yield from self._spacing(paragraph, body.line_spacing)
+            # A short line may be a list item or an address, so its position is not judged.
+            if not is_text or len(paragraph.text) < 100:
+                continue
+            if body.alignment and paragraph.format.alignment != body.alignment:
+                params = {"expected": body.alignment, "actual": paragraph.format.alignment}
+                yield _fixable("text", "text.alignment", paragraph, params)
+            indent = paragraph.format.first_line_mm
+            if not paragraph.label and differs(
+                indent, body.first_line_indent_mm, INDENT_TOLERANCE_MM
+            ):
+                params = {
+                    "expected": show(body.first_line_indent_mm or 0),
+                    "actual": show(round(indent, 1)),
+                }
+                yield _fixable("text", "text.indent", paragraph, params)
+
+    @staticmethod
+    def _spacing(paragraph: Paragraph, expected: float | None) -> Iterator[Finding]:
+        if expected is None:
+            return
+        exact, multiple = paragraph.format.line_exact_pt, paragraph.format.line_spacing
+        if exact is not None:
+            params = {"expected": show(expected), "actual": show(exact)}
+            yield _fixable("text", "text.line_spacing_exact", paragraph, params)
+        elif differs(multiple, expected, SPACING_TOLERANCE):
+            params = {"expected": show(expected), "actual": show(multiple or 0)}
+            yield _fixable("text", "text.line_spacing", paragraph, params)
+
+
+class HeadingRule:
+    def check(self, context: Context) -> Iterator[Finding]:
+        formats = context.config.headings
+        levels = {1: formats.level1, 2: formats.level2, 3: formats.level3}
+        for heading in context.structure.headings:
+            paragraph = context.document.blocks[heading.index]
+            if not isinstance(paragraph, Paragraph):
+                continue
+            if not heading.confident:
+                yield Finding("heading", "heading.unsure", Severity.UNCERTAIN, heading.index)
+                continue
+            expected = levels[heading.level]
+            yield from _font(paragraph, "heading", expected.font, expected.size_pt)
+            if not heading.is_summary:
+                yield from self._format(context, heading, paragraph, expected)
+        yield from self._sequence(context)
+
+    @staticmethod
+    def _format(
+        context: Context, heading: Heading, paragraph: Paragraph, expected: HeadingFormat
+    ) -> Iterator[Finding]:
+        if expected.bold is not None and paragraph.is_bold != expected.bold:
+            key = "heading.not_bold" if expected.bold else "heading.bold"
+            yield _fixable("heading", key, paragraph, {"level": heading.level})
+        if expected.uppercase and not paragraph.is_uppercase:
+            yield _fixable("heading", "heading.not_uppercase", paragraph, {"level": heading.level})
+        for side in ("before", "after"):
+            wanted = getattr(expected, f"space_{side}_pt")
+            actual = getattr(paragraph.format, f"{side}_pt")
+            if differs(actual, wanted, POINT_TOLERANCE):
+                params = {"level": heading.level, "expected": show(wanted), "actual": show(actual)}
+                yield _fixable("heading", f"heading.space_{side}", paragraph, params)
+        if expected.new_page and not begins_page(context, heading.index):
+            yield _fixable("heading", "heading.new_page", paragraph, {"level": heading.level})
+        if expected.numbering and heading.numbers:
+            chapter = heading.numbers[0]
+            wanted = expected.numbering.format(
+                roman=to_roman(chapter), chapter=chapter, index=heading.numbers[-1]
+            )
+            # The documents themselves write both "I bob" and "I. BOB".
+            if _bare(heading.prefix) != _bare(wanted):
+                params = {"level": heading.level, "expected": wanted}
+                yield Finding("heading", "heading.numbering", block=heading.index, params=params)
+
+    @staticmethod
+    def _sequence(context: Context) -> Iterator[Finding]:
+        """Report skipped and repeated numbers."""
+        counters: dict[tuple[int, ...], int] = {}
+        for heading in context.structure.headings:
+            if heading.is_summary or not heading.numbers or not heading.confident:
+                continue
+            *parent, number = heading.numbers
+            expected = counters.get(tuple(parent), 0) + 1
+            counters[tuple(parent)] = number
+            chapter = context.structure.chapters[heading.index]
+            if parent and chapter and parent[0] != chapter:
+                expected_numbers = [chapter, *heading.numbers[1:]]
+            elif number != expected:
+                expected_numbers = [*parent, expected]
+            else:
+                continue
+            params: dict[str, Any] = {
+                "expected": ".".join(map(str, expected_numbers)),
+                "actual": ".".join(map(str, heading.numbers)),
+            }
+            yield Finding("heading", "heading.sequence", Severity.WARNING, heading.index, params)
+
+
+def begins_page(context: Context, index: int) -> bool:
+    """Whether the block opens a page, by a page break or as Word or LibreOffice show it."""
+    blocks = context.document.blocks
+    if index == 0 or starts_page(blocks, index):
+        return True
+    previous = next(
+        (b for b in reversed(blocks[:index]) if not isinstance(b, Paragraph) or not b.is_empty),
+        None,
+    )
+    if previous is None:
+        return True
+    if any(
+        isinstance(b, Paragraph) and b.shown_at_page_top
+        for b in blocks[previous.index + 1 : index + 1]
+    ):
+        return True
+    page, previous_page = context.page(index), context.page(previous.index)
+    return page is not None and previous_page is not None and page > previous_page
+
+
+def _font(
+    paragraph: Paragraph, kind: str, font: str | None, size_pt: float | None
+) -> Iterator[Finding]:
+    def wrong_font(run: Run) -> bool:
+        return run.font.casefold() != (font or "").casefold()
+
+    def wrong_size(run: Run) -> bool:
+        return not run.format.raised and differs(run.format.size_pt, size_pt, 0.25)
+
+    if font and paragraph.share(wrong_font) > MISMATCH_SHARE:
+        actual = _most_common(paragraph, wrong_font, lambda run: run.font)
+        yield _fixable(kind, f"{kind}.font", paragraph, {"expected": font, "actual": actual})
+    if size_pt and paragraph.share(wrong_size) > MISMATCH_SHARE:
+        actual = _most_common(paragraph, wrong_size, lambda run: show(run.format.size_pt))
+        params = {"expected": show(size_pt), "actual": actual}
+        yield _fixable(kind, f"{kind}.size", paragraph, params)
+
+
+def _most_common(paragraph: Paragraph, matches, value) -> Any:
+    sizes: Counter = Counter()
+    for run in paragraph.runs:
+        if matches(run):
+            sizes[value(run)] += len(run.text)
+    return sizes.most_common(1)[0][0]
+
+
+def _fixable(kind: str, key: str, paragraph: Paragraph, params: dict[str, Any]) -> Finding:
+    return Finding(kind, key, block=paragraph.index, params=params, auto_fixable=True)
+
+
+def _bare(text: str) -> str:
+    return (
+        "".join(c for c in normalize(text) if c.isalnum() or c == ".")
+        .strip(".")
+        .replace(".bob", "bob")
+    )

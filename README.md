@@ -31,6 +31,16 @@ Majburiy qiymat bo'sh qolsa, xatoda uning nomi ko'rsatiladi. `BOT_TOKEN` ni @Bot
 Shablon qoralama bo'lib saqlanadi. Qiymatlarni rasmiy hujjat bilan solishtirib, `source_date` ni to'ldirgach, buyruq oxiriga `--approve` qo'shing.
 Fayl nomi: `<otm>.<til>.yaml`, til: `uz-latn`, `uz-cyrl`, `ru`, `kaa` yoki `en`.
 
+## Namunalarni tekshirish
+
+DOCX fayllarni `tests/samples/` ga soling (git'ga tushmaydi) va PowerShell'da yurgizing:
+
+```powershell
+docker compose run --rm --no-deps -v "${PWD}/tests/samples:/srv/tests/samples" migrate python -m app.check_samples tests/samples --template templates/osiyo-xalqaro-universiteti.uz-latn.yaml
+```
+
+PDF hisobotlar `tests/samples/reports/` da paydo bo'ladi. Fayllar kompyuterdan chiqmaydi, ekranga ularning matni chiqmaydi.
+
 MinIO konsoli: http://localhost:9001 (login va parol: `S3_ACCESS_KEY`, `S3_SECRET_KEY`).
 
 `docker compose down -v` baza va fayllarni ham o'chiradi.
