@@ -1,0 +1,58 @@
+from functools import lru_cache
+
+from pydantic import SecretStr, ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
+
+
+class ConfigError(RuntimeError):
+    """Configuration is missing or invalid."""
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore")
+
+    bot_token: SecretStr
+
+    postgres_host: str = "localhost"
+    postgres_port: int = 5432
+    postgres_user: str = "ilmdosh"
+    postgres_password: SecretStr
+    postgres_db: str = "ilmdosh"
+
+    redis_host: str = "localhost"
+    redis_port: int = 6379
+
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_access_key: SecretStr
+    s3_secret_key: SecretStr
+    s3_bucket: str = "ilmdosh"
+
+    log_level: str = "INFO"
+
+    @property
+    def database_url(self) -> URL:
+        return URL.create(
+            "postgresql+asyncpg",
+            username=self.postgres_user,
+            password=self.postgres_password.get_secret_value(),
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        )
+
+
+def load_settings(env_file: str | None = ".env") -> Settings:
+    try:
+        return Settings(_env_file=env_file)
+    except ValidationError as exc:
+        # Pydantic's own message echoes input values, which may be secrets.
+        problems = ", ".join(
+            f"{str(e['loc'][0]).upper()} ({e['type']})" for e in exc.errors(include_input=False)
+        )
+        raise ConfigError(f"Missing or invalid settings: {problems}. See .env.example") from None
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return load_settings()

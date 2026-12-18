@@ -1,0 +1,6 @@
+{
+  "start.not_ready": "Здравствуйте! Ilmdosh сейчас готовится к запуску.",
+  "template.saved": "Шаблон сохранён: id={id}, версия={version}, статус={status}",
+  "template.failed": "Шаблон не загружен: {error}",
+  "template.missing": "Пустые поля (не проверяются):"
+}

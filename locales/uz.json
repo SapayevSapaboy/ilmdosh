@@ -1,0 +1,6 @@
+{
+  "start.not_ready": "Assalomu alaykum! Ilmdosh hozir tayyorlanmoqda.",
+  "template.saved": "Shablon saqlandi: id={id}, versiya={version}, holat={status}",
+  "template.failed": "Shablon yuklanmadi: {error}",
+  "template.missing": "Bo'sh maydonlar (tekshirilmaydi):"
+}

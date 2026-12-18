@@ -1,0 +1,43 @@
+---
+description: Ilmdosh loyihasining majburiy qoidalari
+alwaysApply: true
+---
+
+# Ilmdosh: loyiha qoidalari
+
+## Mahsulot
+
+O'zbekistondagi barcha OTM magistrantlari uchun Telegram bot. Ikki funksiya:
+
+1. Dissertatsiya Word faylini OTM talabi bo'yicha tekshirish va rasmiylashtirishini tuzatish.
+2. Mavzu bo'yicha ish rejasini tuzishda yordam berish.
+
+## Buzilmaydigan qoidalar
+
+- Dastur dissertatsiya matnini yozmaydi va qayta yozmaydi. Matn muallifi talaba.
+- Rasmiylashtirish paytida matn mazmuni, formula, rasm va izohlar o'zgarmaydi.
+- Dissertatsiya fayli hech qachon AI provayderiga yuborilmaydi.
+- OTM talabi kodda yozilmaydi, faqat bazadagi versiyali shablonda turadi.
+- Maxfiy kalitlar faqat `.env` da.
+- Loglarga dissertatsiya matni, token va shaxsiy ma'lumot yozilmaydi.
+
+## Texnologiya
+
+- Python 3.12, aiogram 3, FastAPI
+- PostgreSQL, SQLAlchemy 2 (async), Alembic
+- Redis va arq navbati
+- python-docx va lxml; LibreOffice (DOC -> DOCX, PDF)
+- S3 mos saqlash joyi (lokalda MinIO)
+- pytest, ruff, Docker Compose
+- Ishlab chiqish muhiti Windows, shuning uchun hamma narsa Docker'da ishlaydi.
+
+## Kod qoidalari
+
+- Kod, o'zgaruvchi va commit nomlari ingliz tilida.
+- Foydalanuvchiga ko'rinadigan matnlar alohida tarjima fayllarida: uz (lotin) asosiy, keyin ru.
+- Qatlamlar: bot va api (kirish) -> services (mantiq) -> repositories (baza).
+- Word bilan ishlash alohida `docengine` paketida, u bot va bazani bilmaydi.
+- Har yangi mantiq uchun test yoziladi.
+- Joriy bosqichdan tashqari funksiya qo'shilmaydi.
+
+Papkalar va ma'lumot oqimi: `docs/ARCHITECTURE.md`.
