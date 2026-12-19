@@ -1,0 +1,20 @@
+# Reja yordamchisi. Kalit bu yerda emas, .env dagi AI_API_KEY da.
+# O'zgartirgach: docker compose up -d --build --wait
+provider: anthropic # providers ichidagi nomlardan biri
+
+# Bir talaba bir kunda AI ga necha marta murojaat qiladi. Bitta reja 5-6 ta murojaat.
+daily_requests: 20
+
+# Narx: 1 million token uchun dollar, faqat xarajat hisobi uchun. Bo'sh bo'lsa, xarajat hisoblanmaydi.
+providers:
+  anthropic:
+    model: claude-opus-5-5
+    effort: medium # low arzonroq va tezroq, high puxtaroq
+    input_usd: 4
+    output_usd: 20
+  # OpenAI va shu formatdagi boshqa xizmatlar. Model va narxni o'z shartnomangizdan yozing.
+  openai:
+    model:
+    base_url: https://api.openai.com/v1
+    input_usd:
+    output_usd:

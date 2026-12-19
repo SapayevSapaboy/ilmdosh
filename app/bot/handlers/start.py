@@ -56,12 +56,6 @@ async def answer_consent(
     await callback.message.answer(t("bot.menu"), reply_markup=keyboards.main_menu(t.lang))
 
 
-@router.message(F.text.in_(keyboards.menu_texts("plan")))
-async def plan(message: Message, state: FSMContext, t: Texts) -> None:
-    await state.clear()
-    await message.answer(t("bot.plan_not_ready"))
-
-
 @router.message(F.text.in_(keyboards.menu_texts("help")))
 async def show_help(message: Message, state: FSMContext, t: Texts) -> None:
     await state.clear()

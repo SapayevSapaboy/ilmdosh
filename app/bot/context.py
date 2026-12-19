@@ -16,6 +16,7 @@ from app.services.checks import CheckService, CheckView
 from app.services.fixes import FixService
 from app.services.orders import OrderService
 from app.services.payments import PaymentProvider, PaymentService
+from app.services.plans import PlanService
 from app.services.users import UserService
 
 # Handlers that work before the student has agreed to the terms.
@@ -36,6 +37,8 @@ class Services:
     payment_test_mode: bool = True
     # Where a payment page returns the student.
     bot_link: str = ""
+    # None while there is no key of an AI provider.
+    plans: PlanService | None = None
 
     def price_for(self, view: CheckView) -> int | None:
         """The price of the fixed file, or None when it is not offered to this student."""

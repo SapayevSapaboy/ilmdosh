@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     payme_login: str | None = None
     payme_key: SecretStr | None = None
 
+    # The plan assistant is switched on by the key of the provider chosen in ai.yaml.
+    ai_api_key: SecretStr | None = None
+    # Both are optional: a free key raises the daily limit, an address gives a steadier service.
+    openalex_api_key: SecretStr | None = None
+    crossref_mailto: str | None = None
+
     log_level: str = "INFO"
 
     @property

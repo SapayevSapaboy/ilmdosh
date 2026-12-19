@@ -9,13 +9,20 @@ from app.repositories.templates import TemplateRepository
 from app.services.reports import TemplateSource
 from app.services.templates import TemplateError, TemplateService
 from app.services.universities import Named, search
-from docengine.template import Lang
+from docengine.template import Lang, TemplateConfig
 
 
 @dataclass(frozen=True)
 class Choice:
     template_id: int
     source: TemplateSource
+
+
+@dataclass(frozen=True)
+class Layout:
+    config: TemplateConfig
+    # None: the university is not chosen or has no template yet.
+    source: TemplateSource | None
 
 
 class CatalogService:
@@ -52,6 +59,16 @@ class CatalogService:
                 return None
             repository = TemplateRepository(session)
             return Choice(found.template.id, await source_of(found.template, repository))
+
+    async def layout(self, university_id: int | None, lang: Lang) -> Layout:
+        """How a new document of a student should look."""
+        async with self._sessions() as session:
+            try:
+                found = await self._templates(session).resolve(university_id, None, lang)
+            except TemplateError:
+                return Layout(TemplateConfig(), None)
+            source = await source_of(found.template, TemplateRepository(session))
+            return Layout(found.config, None if source.common else source)
 
     def _templates(self, session) -> TemplateService:
         return TemplateService(TemplateRepository(session), self._use_drafts)

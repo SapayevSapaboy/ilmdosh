@@ -1,5 +1,5 @@
 # Tariflar. Narx so'mda. O'zgartirgach: docker compose up -d --build --wait
-# enabled: false bo'lgan tarif sotilmaydi (plan va bundle 7-bosqichda ochiladi).
+# enabled: false bo'lgan tarif sotilmaydi (plan va bundle: narxi va sharti hal bo'lgach).
 fix:
   enabled: true
   price: 49000

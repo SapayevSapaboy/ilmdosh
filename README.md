@@ -70,6 +70,37 @@ Kutilayotgan qaytarishlar:
 docker compose exec postgres psql -U ilmdosh -c "SELECT order_id, provider, transaction_id, reference, amount FROM payments WHERE status = 'refund_pending'"
 ```
 
+## Reja yordamchisi
+
+`.env` dagi `AI_API_KEY` bo'sh bo'lsa, bo'lim o'chiq turadi. Kalit https://platform.claude.com da olinadi. Provayder, model, narx va kunlik limit `ai.yaml` da. O'zgartirgach: `docker compose up -d --build --wait`.
+
+| `.env` qiymati | Nima uchun |
+|---|---|
+| `AI_API_KEY` | `ai.yaml` da tanlangan provayder kaliti |
+| `OPENALEX_API_KEY` | Ixtiyoriy va bepul, kunlik manba qidiruvlari sonini oshiradi |
+| `CROSSREF_MAILTO` | Ixtiyoriy aloqa manzili, har qidiruvda Crossref'ga yuboriladi |
+
+**"Yozib ber" so'rovlari.** 50 ta so'rov (`tests/writing_requests.yaml`) haqiqiy modelga yuboriladi. Bu pul turadi, xarajat oxirida chiqadi. Model yoki `app/services/plans/prompts.py` o'zgarganda qayta yurgizing:
+
+```powershell
+docker compose run --rm --build --no-deps migrate python -m app.check_refusals
+docker compose run --rm --no-deps migrate python -m app.check_refusals --show --only 1 5 23   # javoblarni o'qish
+```
+
+`refused`: rad etildi. `structure`: rad etildi va savol yoki tuzilma berildi. `blocked`: javobni server to'xtatdi. `unnoticed`: so'rov payqalmadi, lekin faqat savol yoki tuzilma chiqdi, javobni `--show` bilan o'qing. `failed`: model javob bermadi.
+
+**Manbalar.** Haqiqiy kataloglarda qidirib, har manbani qayta tekshiradi:
+
+```powershell
+docker compose run --rm --build -e TEST_LIVE=1 test pytest -p no:cacheprovider tests/test_plans.py -k live
+```
+
+**Xarajat:**
+
+```powershell
+docker compose exec postgres psql -U ilmdosh -c "SELECT created_at::date AS kun, count(*) AS murojaat, count(DISTINCT user_id) AS talaba, sum(cost_usd) AS dollar FROM ai_calls GROUP BY 1 ORDER BY 1"
+```
+
 ## Javoblar statistikasi
 
 Hisobot ostidagi ikki savolga javoblar, har bir talaba bir marta sanaladi:

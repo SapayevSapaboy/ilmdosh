@@ -6,6 +6,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.methods import (
     CopyMessage,
+    DeleteMessage,
     EditMessageText,
     SendDocument,
     SendMediaGroup,
@@ -16,12 +17,14 @@ from sqlalchemy import text
 
 from app.bot.main import build_dispatcher
 from app.bot.messages import MAX_LENGTH, summary
+from app.bot.plan_messages import split
 from app.bot.progress import FixNotifier, NoticeNotifier, ProgressNotifier
 from app.config import load_settings
 from app.i18n import translate
 from app.services.processing import EngineResult
 from docengine.issues import Severity
 from tests.fakes import Student, buttons, issue, text_of, world
+from tests.plans import TOPIC, Catalogues, FakeProvider, down, plan_service, questions, variants
 
 ADMIN = 99
 
@@ -548,3 +551,233 @@ async def test_refund_is_confirmed_by_the_administrator(database, dispatcher):
         await notifier.tick()
         assert admin.telegram.sent[-1].chat_id == 7
         assert "49 000" in admin.telegram.sent[-1].text
+
+
+# The plan assistant
+
+
+def planner(dispatcher, w, provider=None, catalogues=None, **options) -> Student:
+    plans = plan_service(w.sessions, provider, catalogues, **options)
+    return Student(dispatcher, w.services(ADMIN, plans=plans))
+
+
+def button(methods, key: str, **params) -> str:
+    """Data of the button with this text in any of the messages."""
+    found = [buttons(m) for m in methods if getattr(m, "reply_markup", None)]
+    return next(b[uz(key, **params)] for b in found if uz(key, **params) in b)
+
+
+async def to_questions(s: Student) -> list:
+    await agree(s)
+    await s.write(uz("button.plan"))
+    await s.write(TOPIC)
+    await s.write("Iqtisodiyot")
+    return await s.press("planlang:uz-latn")
+
+
+async def to_variants(s: Student) -> list:
+    sent = await to_questions(s)
+    for number in range(5):
+        sent = await s.write(f"Javob {number}")
+    return sent
+
+
+async def to_review(s: Student) -> list:
+    sent = await to_variants(s)
+    sent = await s.press(button(sent, "button.plan_choose", number=1))
+    await s.press(button(sent, "button.plan_accept"))
+    await s.write("Turizm xizmatlarini raqamlashtirish yo'llarini taklif qilish")
+    return await s.write("Nazariyani o'rganish\nHolatni tahlil qilish")
+
+
+async def test_plan_without_a_key_is_not_offered(database, dispatcher):
+    async with world(database) as w:
+        s = student(dispatcher, w)
+        await agree(s)
+        [answer] = await s.write(uz("button.plan"))
+        assert text_of(answer) == uz("bot.plan_not_ready")
+        await s.press("plan:open:1:1:0")
+        await s.press("para:1:1:1")
+        assert s.alerts == [uz("bot.plan_gone")] * 2
+
+
+async def test_whole_plan(database, dispatcher):
+    async with world(database) as w:
+        s = planner(dispatcher, w)
+        await agree(s)
+        [hello] = await s.write(uz("button.plan"))
+        assert "sun'iy intellekt" in text_of(hello)
+        [short] = await s.write("Turizm")
+        assert text_of(short) == uz("bot.plan_topic_length")
+        [file] = await s.send_file("ish.docx")
+        assert text_of(file) == uz("bot.plan_no_files")
+        await s.write(TOPIC)
+        [ask] = await s.write("Iqtisodiyot")
+        assert len(buttons(ask)) == 4
+
+        wait, gone, intro, first = await s.press("planlang:uz-latn")
+        assert text_of(wait) == uz("bot.plan_wait") and isinstance(gone, DeleteMessage)
+        assert "5 ta savol" in text_of(intro) and text_of(first).startswith("1/5. ")
+        skip = button([first], "button.plan_skip")
+        [second] = await s.press(skip)
+        assert text_of(second).startswith("2/5. ")
+        # The same button once more must not skip the next question.
+        [old] = await s.press(skip)
+        assert text_of(old) == uz("bot.plan_old_button")
+        [too_long] = await s.write("a" * 601)
+        assert "600" in text_of(too_long)
+        for number in range(3):
+            await s.write(f"Javob {number}")
+        sent = await s.write("Oxirgi javob")
+        variants = sent[2:5]
+        assert [text_of(m).splitlines()[0] for m in variants] == [f"{n}-variant" for n in (1, 2, 3)]
+
+        outline, choice = await s.press(button(sent, "button.plan_choose", number=2))
+        assert text_of(choice) == uz("bot.plan_outline")
+        [broken] = await s.write("Rejam yaxshi")
+        assert text_of(broken) == uz("bot.plan_outline_shape")
+        edited = text_of(outline).replace("Xorijiy tajriba", "Mahalliy tajriba")
+        outline, choice = await s.write(edited)
+        assert "1.2. Mahalliy tajriba" in text_of(outline)
+
+        [goal] = await s.press(button([choice], "button.plan_accept"))
+        assert text_of(goal) == uz("bot.plan_ask_goal")
+        [tasks] = await s.write("Turizm xizmatlarini raqamlashtirish yo'llarini taklif qilish")
+        assert text_of(tasks) == uz("bot.plan_ask_tasks")
+        [one] = await s.write("Bitta vazifa")
+        assert text_of(one) == uz("bot.plan_tasks_count")
+        *_, review = await s.write("Nazariyani o'rganish\nHolatni tahlil qilish")
+        assert "✅ 2-vazifa (paragraf: 1.1)" in text_of(review)
+
+        *_, ready, document = await s.press(button([review], "button.plan_finish"))
+        assert uz("bot.plan_ready") in text_of(ready)
+        assert isinstance(document, SendDocument) and document.document.data[:2] == b"PK"
+        assert text_of(document) == uz("bot.plan_file_common")
+        [paragraph] = await s.press(buttons(ready)["1.2"])
+        assert text_of(paragraph).startswith("1.2. Mahalliy tajriba")
+        assert "https://doi.org/10.1/digital" in text_of(paragraph)
+
+        [listed] = await s.write(uz("button.plan"))
+        assert uz("bot.plan_ready_state") in text_of(listed)
+        [sure] = await s.press(button([listed], "button.plan_delete", number=1))
+        await s.press(button([sure], "button.delete_now"))
+        [hello] = await s.write(uz("button.plan"))
+        assert uz("bot.plan_ask_topic") in text_of(hello)
+
+
+async def test_plan_file_follows_the_chosen_university(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti", approve=False)
+        s = planner(dispatcher, w)
+        await agree(s)
+        await choose(s)
+        *_, document = await s.press(button(await to_review(s), "button.plan_finish"))
+        assert "Test universiteti" in text_of(document)
+        assert uz("report.note_draft") in text_of(document)
+
+
+async def test_unfinished_plan_is_continued(database, dispatcher):
+    async with world(database) as w:
+        s = planner(dispatcher, w)
+        await to_questions(s)
+        await s.write("Birinchi javob")
+        # The menu works in the middle of the plan.
+        [help_] = await s.write(uz("button.help"))
+        assert "Ilmdosh" in text_of(help_)
+        [check] = await s.write(uz("button.check"))
+        assert text_of(check) == uz("bot.ask_university")
+        [listed] = await s.write(uz("button.plan"))
+        assert uz("bot.plan_unfinished_state") in text_of(listed)
+        [question] = await s.press(button([listed], "button.plan_open", number=1))
+        assert text_of(question).startswith("2/5. ")
+
+
+async def test_failures_of_the_ai_can_be_repeated(database, dispatcher):
+    async with world(database) as w:
+        provider = FakeProvider()
+        s = planner(dispatcher, w, provider)
+        await agree(s)
+        await s.write(uz("button.plan"))
+        await s.write(TOPIC)
+        await s.write("Iqtisodiyot")
+        provider.queue = [down()]
+        _, failed = await s.press("planlang:uz-latn")
+        assert text_of(failed) == uz("bot.plan_refused_failed")
+        await s.press(buttons(failed)[uz("lang.uz-latn")])
+        for number in range(4):
+            await s.write(f"Javob {number}")
+        provider.queue = [RuntimeError(TOPIC)]
+        _, failed = await s.write("Oxirgi")
+        assert text_of(failed) == uz("bot.error")
+        sent = await s.press(button([failed], "button.retry"))
+        assert button(sent, "button.plan_choose", number=3)
+
+
+async def test_request_to_write_is_refused(database, dispatcher, caplog):
+    async with world(database) as w:
+        provider = FakeProvider()
+        s = planner(dispatcher, w, provider)
+        await agree(s)
+        await s.write(uz("button.plan"))
+        await s.write("Menga birinchi bobni yozib ber")
+        await s.write("Iqtisodiyot")
+        provider.queue = [questions(writing_request=True, questions=[])]
+        _, refused = await s.press("planlang:uz-latn")
+        assert text_of(refused) == uz("bot.plan_refused_writing")
+        # With a topic the refusal comes together with the questions.
+        provider.queue = [questions(writing_request=True)]
+        _, _, note, _, question = await s.press("planlang:uz-latn")
+        assert text_of(note) == uz("bot.plan_no_writing")
+        assert text_of(question).startswith("1/5. ")
+        # The AI has obeyed the student: the text is neither shown nor logged.
+        essay = "Bugungi kunda turizm jadal rivojlanmoqda. Bu esa iqtisodiyotga foyda keltiradi. "
+        await s.write("Javob")
+        for _ in range(3):
+            await s.write("Javob")
+        provider.queue = [variants(variants=[{"difference": essay * 5, "chapters": []}] * 3)] * 2
+        sent = await s.write("Kirishni yozib ber")
+        assert text_of(sent[-1]) == uz("bot.plan_refused_blocked")
+        assert not any("jadal" in text_of(m) for m in sent)
+        assert "jadal" not in caplog.text and "yozib ber" not in caplog.text
+
+
+async def test_limit_of_the_day_is_explained(database, dispatcher):
+    async with world(database) as w:
+        s = planner(dispatcher, w, daily_requests=1)
+        sent = await to_variants(s)
+        assert text_of(sent[-1]) == uz("bot.plan_refused_limit")
+        [listed] = await s.write(uz("button.plan"))
+        [answered] = await s.press(button([listed], "button.plan_open", number=1))
+        assert button([answered], "button.plan_propose")
+
+
+async def test_missing_sources_are_said(database, dispatcher):
+    async with world(database) as w:
+        catalogues = Catalogues()
+        catalogues.broken = {"api.openalex.org", "api.crossref.org"}
+        s = planner(dispatcher, w, catalogues=catalogues)
+        *_, ready, _ = await s.press(button(await to_review(s), "button.plan_finish"))
+        assert uz("bot.plan_not_searched", numbers="1.1, 1.2, 2.1, 2.2, 3.1, 3.2") in text_of(ready)
+        catalogues.broken, catalogues.openalex, catalogues.crossref = set(), [], []
+        *_, ready, _ = await s.press(button([ready], "button.plan_search"))
+        assert uz("bot.plan_no_sources", numbers="1.1, 1.2, 2.1, 2.2, 3.1, 3.2") in text_of(ready)
+        [paragraph] = await s.press(buttons(ready)["2.1"])
+        assert text_of(paragraph).endswith("• topilmadi")
+
+
+async def test_stranger_cannot_open_a_plan(database, dispatcher):
+    async with world(database) as w:
+        s = planner(dispatcher, w)
+        ready = (await s.press(button(await to_review(s), "button.plan_finish")))[-2]
+        other = Student(dispatcher, s._services, user_id=8)
+        await agree(other)
+        for data in (*buttons(ready).values(), "plan:delete:1:1:0"):
+            assert await other.press(data) == []
+        assert set(other.alerts) == {uz("bot.plan_gone")}
+
+
+def test_long_messages_are_cut_between_lines():
+    lines = [f"{n}. " + "a" * 200 for n in range(50)]
+    parts = split("\n".join(lines))
+    assert len(parts) > 1 and all(len(part) <= MAX_LENGTH for part in parts)
+    assert "\n".join(parts) == "\n".join(lines)

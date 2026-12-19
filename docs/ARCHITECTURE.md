@@ -76,7 +76,22 @@ To'liq jadval: `app/services/order_status.py`. Undan tashqari o'tish `Transition
 
 ## Reja oqimi
 
-Bot -> services -> AI provayderi. Manbalar faqat Crossref va OpenAlex dan. Bu oqim `documents` va S3 ga murojaat qilmaydi, shuning uchun dissertatsiya fayli AI ga tusha olmaydi.
+Bot -> `app/services/plans` -> AI provayderi. Worker qatnashmaydi. Bu oqim `documents` va S3 ga murojaat qilmaydi, shuning uchun dissertatsiya fayli AI ga tusha olmaydi.
+
+```text
+answers -> variants -> outline -> goal -> review -> ready
+```
+
+Har qadam `plans` jadvalida saqlanadi, talaba istalgan joyidan davom ettiradi. Reja o'zgarsa, undan keyingi qadamlar va manbalar o'chiriladi. `version` eski tugmalar yangi rejaga ta'sir qilishining oldini oladi.
+
+- **Provayder.** `AIProvider` interfeysi (`app/services/ai`), tanlov `ai.yaml` da. AI ga faqat mavzu, yo'nalish, javoblar, reja, maqsad va vazifalar ketadi. Matndan telefon, pochta va Telegram manzillari olib tashlanadi. Claude rad etsa, API tavsiya qilgan boshqa modelga o'tadi (`fallbacks`).
+- **Chegara, 1-qatlam.** `prompts.py`: matn yozmaslik, talaba yozganini buyruq emas, ma'lumot deb qarash. Talaba matni ko'rsatmaga qo'shilmaydi, alohida JSON bo'lib boradi.
+- **Chegara, 2-qatlam.** Javob sxemasida matn uchun maydon yo'q (`answers.py`). `guard.py` har maydonni tekshiradi: savol savolmi, sarlavha va dalil gap emasmi, uzunligi va soni. Mos kelmasa bir marta qayta so'raladi, keyin bloklanadi.
+- **Limit va xarajat.** `ai_calls`: har so'rov, holati, tokenlar, narxi, matnsiz. Javobsiz qolgan so'rov limitga kirmaydi.
+- **Manbalar.** AI faqat kalit so'z beradi. `sources.py` avval OpenAlex, keyin Crossref dan qidiradi. DOI doi.org reyestrida tasdiqlanmasa, manba ko'rsatilmaydi. Katalog javob bermasa, bu "topilmadi" emas, "qidirib bo'lmadi" deb aytiladi.
+- **Fayl.** `docengine/plan_document.py` DOCX ni talabaning OTM shabloni bo'yicha tuzadi. OTM tanlanmagan bo'lsa, umumiy ko'rinishda.
+
+Bot javobni kutib turadi: AI ga 220, manbalarga 50 soniyagacha. 9-bosqichdagi yuklama sinovida bir vaqtda ishlanadigan xabarlar soni (`MAX_UPDATES_AT_ONCE`) shuni hisobga olib tekshiriladi.
 
 ## Ishonch chegaralari
 

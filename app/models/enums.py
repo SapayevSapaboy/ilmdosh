@@ -57,6 +57,27 @@ class NoticeKind(StrEnum):
     STUDENT_REFUNDED = "student_refunded"
 
 
+class PlanStep(StrEnum):
+    """What the student does now."""
+
+    ANSWERS = "answers"
+    VARIANTS = "variants"
+    OUTLINE = "outline"
+    GOAL = "goal"
+    REVIEW = "review"
+    READY = "ready"
+
+
+class AICallStatus(StrEnum):
+    STARTED = "started"
+    DONE = "done"
+    # The student asked to write a text and the AI refused.
+    REFUSED = "refused"
+    # The answer broke the schema or the boundary and was not shown.
+    BLOCKED = "blocked"
+    FAILED = "failed"
+
+
 def enum_column(enum: type[StrEnum], name: str) -> Enum:
     """Store enum values as text guarded by a CHECK constraint."""
     return Enum(

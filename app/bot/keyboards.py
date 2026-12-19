@@ -12,6 +12,7 @@ from app.services.checks import CheckView
 from app.services.fixes import FixView
 from app.services.notices import NoticeView
 from app.services.orders import OrderView
+from app.services.plans.service import PlanView
 from app.services.universities import Named
 
 LANGUAGES = {"uz": "O'zbekcha", "ru": "Русский"}
@@ -78,6 +79,31 @@ class AdminButton(CallbackData, prefix="admin"):
     # A payment: "refund", "refund_sure" or "refund_no". A fixed file: "allow" or "reject".
     action: str
     id: int
+
+
+class NewPlanButton(CallbackData, prefix="newplan"):
+    pass
+
+
+class PlanLangButton(CallbackData, prefix="planlang"):
+    code: str
+
+
+class PlanButton(CallbackData, prefix="plan"):
+    # "open", "ask", "keep", "delete", "skip", "propose", "choose", "accept", "edit", "review",
+    # "finish", "search" or "file"
+    action: str
+    plan_id: int
+    # An old button must not act on newer variants or a newer plan.
+    version: int = 0
+    # Of a question or a variant.
+    index: int = 0
+
+
+class ParagraphButton(CallbackData, prefix="para"):
+    plan_id: int
+    chapter: int
+    index: int
 
 
 class MenuButton(CallbackData, prefix="menu"):
@@ -286,3 +312,82 @@ def confirm_delete(check_id: int, lang: str) -> InlineKeyboardMarkup:
         ),
         _button(translate("button.keep", lang), WorkButton(action="keep", check_id=check_id)),
     )
+
+
+def _plan_button(
+    name: str, action: str, plan: PlanView, lang: str, index: int = 0, **params
+) -> InlineKeyboardButton:
+    data = PlanButton(action=action, plan_id=plan.id, version=plan.version, index=index)
+    return _button(translate(f"button.{name}", lang).format(**params), data)
+
+
+def plan_again(button: PlanButton, lang: str) -> InlineKeyboardMarkup:
+    return _column(_button(translate("button.retry", lang), button))
+
+
+def plans(views: list[PlanView], lang: str) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            _plan_button("plan_open", "open", view, lang, number=number),
+            _plan_button("plan_delete", "ask", view, lang, number=number),
+        ]
+        for number, view in enumerate(views, 1)
+    ]
+    rows.append([_button(translate("button.plan_new", lang), NewPlanButton())])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def confirm_delete_plan(plan: PlanView, lang: str) -> InlineKeyboardMarkup:
+    return _row(
+        _plan_button("delete_now", "delete", plan, lang),
+        _plan_button("keep", "keep", plan, lang),
+    )
+
+
+def plan_languages(codes: list[str], lang: str) -> InlineKeyboardMarkup:
+    return _column(
+        *(_button(translate(f"lang.{code}", lang), PlanLangButton(code=code)) for code in codes)
+    )
+
+
+def skip(plan: PlanView, index: int, lang: str) -> InlineKeyboardMarkup:
+    return _column(_plan_button("plan_skip", "skip", plan, lang, index))
+
+
+def propose(plan: PlanView, lang: str) -> InlineKeyboardMarkup:
+    return _column(_plan_button("plan_propose", "propose", plan, lang))
+
+
+def choose_variant(plan: PlanView, index: int, lang: str) -> InlineKeyboardMarkup:
+    return _column(_plan_button("plan_choose", "choose", plan, lang, index, number=index + 1))
+
+
+def other_variants(plan: PlanView, lang: str) -> InlineKeyboardMarkup:
+    return _column(_plan_button("plan_others", "propose", plan, lang))
+
+
+def accept_outline(plan: PlanView, lang: str) -> InlineKeyboardMarkup:
+    return _column(_plan_button("plan_accept", "accept", plan, lang))
+
+
+def after_review(plan: PlanView, lang: str) -> InlineKeyboardMarkup:
+    return _column(
+        _plan_button("plan_finish", "finish", plan, lang),
+        _plan_button("plan_rewrite", "accept", plan, lang),
+        _plan_button("plan_edit", "edit", plan, lang),
+    )
+
+
+def ready_plan(plan: PlanView, lang: str) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            _button(f"{chapter}.{i}", ParagraphButton(plan_id=plan.id, chapter=chapter, index=i))
+            for i in range(1, len(item.paragraphs) + 1)
+        ]
+        for chapter, item in enumerate(plan.outline, 1)
+    ]
+    if any(guide.number not in plan.sources for guide in plan.guide):
+        rows.append([_plan_button("plan_search", "search", plan, lang)])
+    rows.append([_plan_button("plan_file", "file", plan, lang)])
+    rows.append([_plan_button("plan_edit", "edit", plan, lang)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
