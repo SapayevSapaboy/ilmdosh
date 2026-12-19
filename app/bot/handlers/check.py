@@ -5,6 +5,7 @@ import io
 import logging
 
 from aiogram import Bot, F, Router
+from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Document, Message
@@ -78,8 +79,24 @@ async def start_check_again(
     await _start(callback.message, state, user, t, services)
 
 
-async def _start(
+@router.message(StateFilter(None), F.document)
+async def file_before_choice(
     message: Message, state: FSMContext, user: UserView, t: Texts, services: Services
+) -> None:
+    """A file says what the student wants, so the questions are asked at once."""
+    if key := refusal(message.document):
+        await message.answer(t(key))
+        return
+    await _start(message, state, user, t, services, t("bot.file_early") + "\n\n")
+
+
+async def _start(
+    message: Message,
+    state: FSMContext,
+    user: UserView,
+    t: Texts,
+    services: Services,
+    reason: str = "",
 ) -> None:
     await state.clear()
     try:
@@ -92,7 +109,28 @@ async def _start(
         last = await services.catalog.university(user.university_id)
     await state.set_state(CheckFlow.university)
     markup = keyboards.universities([last] if last else [], t.lang)
-    await message.answer(t("bot.ask_university"), reply_markup=markup)
+    await message.answer(reason + t("bot.ask_university"), reply_markup=markup)
+
+
+@router.message(CheckFlow.university, F.document)
+async def file_before_answer(
+    message: Message, state: FSMContext, user: UserView, t: Texts, services: Services
+) -> None:
+    """The file cannot be taken yet: the question that waits is repeated."""
+    if key := refusal(message.document):
+        await message.answer(t(key))
+        return
+    reason, data = t("bot.file_early") + "\n\n", await state.get_data()
+    if "university_id" not in data:
+        await _start(message, state, user, t, services, reason)
+        return
+    names = data.get("faculties") or []
+    if names and "faculty" not in data:
+        question, markup = t("bot.ask_faculty"), keyboards.faculties(names, t.lang)
+    else:
+        codes = [lang.value for lang in await services.catalog.languages(data["university_id"])]
+        question, markup = t("bot.ask_work_language"), keyboards.work_languages(codes, t.lang)
+    await message.answer(reason + question, reply_markup=markup)
 
 
 @router.message(CheckFlow.university, F.text)
@@ -120,6 +158,8 @@ async def choose_university(
             return
         await services.users.set_university(user.id, university_id)
         names = await services.catalog.faculties(university_id)
+    # The button may come from another message, for example about an accepted request.
+    await state.set_state(CheckFlow.university)
     await state.set_data({"university_id": university_id, "faculties": names})
     if names:
         await edit(callback, t("bot.ask_faculty"), keyboards.faculties(names, t.lang))
@@ -203,8 +243,9 @@ async def receive_file(
         await message.answer(t(f"bot.refused_{exc.code}"))
         return
 
-    # This message is updated until the report is ready.
-    progress = await message.answer(t("bot.status_queued"))
+    # This message is updated until the report is ready. The file is called accepted only after
+    # it has been saved: a bot that stops now would lose it.
+    progress = await message.answer(t("bot.status_loading"))
     try:
         data = await download(bot, document)
         await services.checks.submit(user.id, template_id, progress.message_id, data)

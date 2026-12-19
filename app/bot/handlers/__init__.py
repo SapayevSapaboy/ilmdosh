@@ -7,7 +7,8 @@ from aiogram.types import CallbackQuery, ErrorEvent, Message
 
 from app.bot import keyboards
 from app.bot.context import Texts, UserMiddleware
-from app.bot.handlers import access, check, orders, plans, request, start, works
+from app.bot.flood import TooManyUpdates
+from app.bot.handlers import access, check, complaints, orders, plans, request, start, works
 from app.i18n import translate
 from app.logs import log_failure
 
@@ -28,6 +29,7 @@ def build_router() -> Router:
         plans.menu,
         orders.router,
         access.router,
+        complaints.router,
         check.router,
         request.router,
         plans.router,
@@ -51,6 +53,8 @@ async def unknown_button(callback: CallbackQuery, t: Texts) -> None:
 
 async def failed(event: ErrorEvent) -> None:
     """The text of an update and of an error may be personal, so neither is logged."""
+    if isinstance(event.exception, TooManyUpdates):
+        return  # An answer to each of them would only add to the flood.
     log_failure(logger, "Update", event.exception)
     update = event.update
     source = update.callback_query or update.message

@@ -45,6 +45,8 @@ def status_text(view: CheckView) -> str:
     if view.status == CheckStatus.FAILED:
         text = translate(f"error.{view.error}", view.lang)
         advice = "bot.failed_retry" if view.retryable else "bot.failed_other_file"
+        if view.doubtful:
+            advice = "bot.failed_not_a_thesis"
         return f"❌ {text}\n\n{translate(advice, view.lang)}"
     return translate(f"bot.status_{view.status.value}", view.lang)
 
@@ -182,4 +184,5 @@ def notice_text(view: NoticeView, lang: str) -> str:
         reason=translate(f"access_reason.{view.reason}", lang) if view.reason else "",
         date=_time(view.work_date) if view.work_date else "",
         days=ACCESS_TIME.days,
+        work=view.document_id,
     )

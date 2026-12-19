@@ -192,6 +192,23 @@ def missing_fields(config: TemplateConfig, lang: Lang) -> list[str]:
     return missing
 
 
+def unchecked(config: TemplateConfig) -> list[str]:
+    """What the program does not look at, so that "no problems" is not read as "all is right"."""
+    found = ["content", "title_page", "formulas"]
+    if config.body.first_line_indent_mm is None:
+        found.append("indent")
+    if config.body.alignment is None:
+        found.append("alignment")
+    if config.references.order == "grouped":
+        found.append("reference_groups")
+    keys = {section.key for section in config.sections or []}
+    if SectionKey.ANNOTATION in keys:
+        found.append("annotation_languages")
+    if SectionKey.APPENDICES in keys:
+        found.append("appendix_volume")
+    return found
+
+
 def _empty_paths(model: BaseModel, prefix: str) -> Iterator[str]:
     for name in type(model).model_fields:
         value = getattr(model, name)

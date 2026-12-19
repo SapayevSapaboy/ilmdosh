@@ -26,6 +26,11 @@ async def errors(request: Request, _: User, panel: PanelDep, kind: str = "ours")
     return render(request, "errors.html", rows=rows, kind=kind, filters=ERROR_FILTERS)
 
 
+@router.get("/complaints")
+async def complaints(request: Request, _: User, panel: PanelDep) -> Response:
+    return render(request, "complaints.html", rows=await panel.overview.complaints())
+
+
 @router.get("/documents/{document_id}")
 async def document(request: Request, document_id: int, _: User, panel: PanelDep) -> Response:
     page = await panel.overview.document(document_id)

@@ -1,6 +1,6 @@
 """Fixes the problems marked as auto_fixable. The result is a new file; the original stays."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from docengine.checker import (
     INCOMPLETE_KEYS,
@@ -12,7 +12,7 @@ from docengine.checker import (
     locate,
     summarize,
 )
-from docengine.document import body_blocks, read_document
+from docengine.document import Paragraph, body_blocks, read_document
 from docengine.fixes.captions import Renumbering, renumber
 from docengine.fixes.contents import Entry, replace_contents, set_page
 from docengine.fixes.editor import Editor, Format
@@ -97,12 +97,19 @@ def fix_document(
     entries, lost = replace_contents(editor) if "contents.manual" in keys else ([], [])
     if keys & PAGE_NUMBERS:
         fix_page_numbers(editor)
+    automatic = any(isinstance(b, Paragraph) and b.in_toc for b in context.document.blocks)
+    if automatic:
+        # The pages have moved, so Word must count the contents again.
+        editor.update_fields_on_open()
     editor.apply_formats()
     _format_notes(editor, fixable)
 
     fixed_data, pages = _finish(editor, entries, locate_pages)
     verify(DocxPackage(data), DocxPackage(fixed_data), editor.journal)
     after = check_document(fixed_data, config, (lambda _: pages) if pages else None)
+    if automatic:
+        issues = [i for i in after.issues if i.message_key != "contents.page_mismatch"]
+        after = replace(after, issues=issues)
     left = {(i.message_key, str(i.params)) for i in after.issues if i.auto_fixable}
     fixed = [
         issue
@@ -126,7 +133,7 @@ def fix_document(
 
 def _collect_formats(editor: Editor, findings: list[Finding]) -> None:
     config, structure = editor.context.config, editor.context.structure
-    levels = {h.index: h.level for h in structure.headings}
+    levels = {index: h.level for h in structure.headings for index in (h.index, *h.title_lines)}
     for finding in findings:
         index = finding.block
         if index is None:

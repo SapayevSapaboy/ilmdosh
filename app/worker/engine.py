@@ -5,8 +5,13 @@ import json
 import logging
 from dataclasses import asdict
 
+from redis.asyncio import Redis
+
+from app.engine.alive import is_alive
 from app.engine.server import JOB, RESULT
 from app.engine.wire import HEADER_BYTES, WireError, receive, send
+from app.logs import log_failure
+from app.repositories.health import ENGINE_KEY
 from app.services.processing import EngineJob, EngineResult
 from docengine.issues import Issue, Location, Severity
 
@@ -14,6 +19,19 @@ logger = logging.getLogger(__name__)
 
 # The engine needs some time to start again after an update or a crash.
 CONNECT_SECONDS = 60
+WATCH_SECONDS = 20
+ALIVE_SECONDS = 70
+
+
+async def keep_watch(host: str, port: int, redis: Redis) -> None:
+    """Only the worker can reach the engine, so it tells the others that the engine is alive."""
+    while True:
+        try:
+            if await is_alive(port, host):
+                await redis.set(ENGINE_KEY, 1, ex=ALIVE_SECONDS)
+        except Exception as exc:
+            log_failure(logger, "The engine", exc)
+        await asyncio.sleep(WATCH_SECONDS)
 
 
 class RemoteEngine:
@@ -53,6 +71,7 @@ def _files(job: EngineJob) -> dict[str, bytes]:
         "lang": job.lang,
         "fix": job.fix,
         "fingerprint": job.fingerprint,
+        "confirmed": job.confirmed,
     }
     return {"job.json": json.dumps(body).encode(), "source": job.data}
 

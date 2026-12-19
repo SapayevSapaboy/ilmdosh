@@ -10,7 +10,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from pydantic import SecretStr
 
 from app.bot.main import receive_updates
-from app.bot.webhook import PATH, Webhook
+from app.bot.webhook import PATH, STOP_SECONDS, Webhook
 from tests.fakes import FakeTelegram
 
 SECRET = "right-secret"
@@ -87,6 +87,18 @@ async def test_error_does_not_stop_the_bot(caplog):
         await hook.finish()
     ours = [r.getMessage() for r in caplog.records if r.name == "app.bot.webhook"]
     assert len(ours) == 3 and "ValueError" in ours[0] and "salom" not in ours[0]
+
+
+async def test_computer_finishes_what_has_begun_before_it_stops():
+    class Polling:
+        async def start_polling(self, bot, **options):
+            self.options = options
+
+    polling = Polling()
+    await receive_updates(
+        Bot("42:TEST", session=FakeTelegram()), polling, SimpleNamespace(domain=None)
+    )
+    assert polling.options["tasks_shutdown_timeout"] == STOP_SECONDS
 
 
 async def test_server_tells_telegram_its_address_and_stops_when_asked():

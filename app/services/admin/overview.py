@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from app.db import Sessions
-from app.models import AuditLog, Check, Document, FileAccess, Fix, Order, Payment
+from app.models import AuditLog, Check, Complaint, Document, FileAccess, Fix, Order, Payment
 from app.models.enums import CheckStatus, FixStatus, OrderStatus, PaymentStatus
 from app.repositories.panel import PAGE_SIZE, PanelRepository
 from app.services.checks import RETRYABLE
@@ -68,6 +68,7 @@ class DocumentPage:
     checks: list[Check]
     fixes: list[Fix]
     access: list[FileAccess]
+    complaints: list[tuple[Complaint, int]]
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,7 @@ class Todo:
     refunds: int
     reviews: int
     failures: int
+    complaints: int
 
 
 @dataclass
@@ -195,7 +197,13 @@ class Overview:
                 await repository.checks(document_id),
                 await repository.fixes(document_id=document_id),
                 await repository.access(document_id),
+                await repository.complaint_rows(document_id),
             )
+
+    async def complaints(self) -> list[tuple[Complaint, int]]:
+        """The newest ones, each with the number of the work. They disappear with the work."""
+        async with self._sessions() as session:
+            return await PanelRepository(session).complaint_rows()
 
     async def audit(self, page: int) -> tuple[list[AuditLog], bool]:
         async with self._sessions() as session:

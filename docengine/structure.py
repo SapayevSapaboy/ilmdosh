@@ -18,15 +18,31 @@ APOSTROPHES = str.maketrans(dict.fromkeys("‘’ʻʼ`´ʹ′", "'"))
 # The letters of the new Latin alphabet, which some authors already use.
 NEW_LETTERS = {"ş": "sh", "ç": "ch", "ö": "o'", "õ": "o'", "ō": "o'", "ğ": "g'", "ḡ": "g'"}
 _NEW_LETTERS = str.maketrans(NEW_LETTERS | {"ı": "i", "\u0307": ""})
-CYRILLIC_ROMAN = str.maketrans("ІХіхСс", "IXixCc")
+# Letters typed instead of Roman numerals: Cyrillic ones, and a small "l" that looks like "I".
+ROMAN_LOOKALIKES = str.maketrans(
+    {"І": "I", "Х": "X", "і": "i", "х": "x", "С": "C", "с": "c", "l": "I"}
+    | {"П": "II", "п": "II", "Ш": "III", "ш": "III"}
+)
 SYMBOL_FONTS = {"symbol", "wingdings", "wingdings 2", "wingdings 3", "webdings", "cambria math"}
 MONOSPACE = {"courier", "courier new", "consolas", "lucida console", "monaco", "menlo"}
 SEPARATORS = r"[\s.:\-–—]*"
 
-_CHAPTER_WORD = r"(?:bob|боб|глава|chapter)(?![\w'-]\w)"
+# "bob" may be typed with letters of both alphabets that look the same.
+_CHAPTER_WORD = r"(?:[bбв][oо][bбв]|глава|chapter)(?![\w'-]\w)"
+# Beginnings of ordinal numerals, so that "ikkinchi" and "вторая" are numbers too.
+_ORDINALS = (
+    ("birinchi", "биринчи", "перв", "first"),
+    ("ikkinchi", "иккинчи", "втор", "second"),
+    ("uchinchi", "учинчи", "трет", "third"),
+    ("to'rtinchi", "тўртинчи", "четв[её]рт", "fourth"),
+    ("beshinchi", "бешинчи", "пят", "fifth"),
+    ("oltinchi", "олтинчи", "шест", "sixth"),
+)
+_ORDINAL = rf"(?:{'|'.join(word for words in _ORDINALS for word in words)})(?:ая)?(?!\w)"
+_CHAPTER_NUMBER = rf"([IVXLCІХПШ]{{1,7}}|\d{{1,2}}|{_ORDINAL})"
 _CHAPTER = re.compile(
-    rf"^\s*(?:([IVXLCІХ]{{1,7}}|\d{{1,2}})\s*[.\-–—]?\s*{_CHAPTER_WORD}"
-    rf"|{_CHAPTER_WORD}\s*([IVXLCІХ]{{1,7}}|\d{{1,2}})(?!\w)){SEPARATORS}",
+    rf"^\s*(?:{_CHAPTER_NUMBER}\s*[.\-–—]?\s*{_CHAPTER_WORD}"
+    rf"|{_CHAPTER_WORD}\s*{_CHAPTER_NUMBER}(?!\w)){SEPARATORS}",
     re.IGNORECASE,
 )
 _NUMBERED = re.compile(r"^\s*§?\s*(\d{1,2}(?:\.\d{1,2}){1,2})(?!\.?[\d%])\.?\s*")
@@ -41,6 +57,17 @@ _CAPTION = re.compile(
 _SUMMARY = re.compile(r"\b(xulosa|хулоса|вывод|conclusion)", re.IGNORECASE)
 _CONTINUED = re.compile(r"^[\s.,:(\-–—]*\w{0,4}\s*(?:davomi|давоми|продолжение|continued)\b", re.I)
 _NOTE = re.compile(r"^\W*(manba|izoh|манба|изоҳ|источник|примечание|source|note)\b", re.IGNORECASE)
+# Other usual titles of the contents. The right one is in the template.
+_CONTENTS_TITLES = {
+    "mundarija",
+    "reja",
+    "мундарижа",
+    "режа",
+    "оглавление",
+    "содержание",
+    "contents",
+    "table of contents",
+}
 _TOC_PAGE = re.compile(r"(?:\t|\s{2,}|[.…_·]{2,}|\s)[\s.…_·]*(\d{1,3})\s*$")
 
 
@@ -143,10 +170,11 @@ def normalize(text: str) -> str:
 
 def parse_heading(text: str) -> Heading | None:
     """Recognise "I bob ..." and "1.1 ..." by the text alone."""
+    # One sign for a whole Roman numeral, such as "Ⅱ", becomes ordinary letters.
+    text = re.sub(r"[Ⅰ-ⅿ]", lambda m: unicodedata.normalize("NFKC", m[0]), text)
     text = text.translate(APOSTROPHES)
     if match := _CHAPTER.match(text):
-        raw = (match.group(1) or match.group(2)).translate(CYRILLIC_ROMAN)
-        number = int(raw) if raw.isdigit() else from_roman(raw)
+        number = _chapter_number(match.group(1) or match.group(2))
         if number is None:
             return None
         title = text[match.end() :].strip()
@@ -158,6 +186,15 @@ def parse_heading(text: str) -> Heading | None:
             -1, len(numbers), numbers, match.group().strip(), text[match.end() :].strip(), True
         )
     return None
+
+
+def _chapter_number(text: str) -> int | None:
+    if text.isdigit():
+        return int(text)
+    for number, words in enumerate(_ORDINALS, 1):
+        if any(re.match(word, text, re.IGNORECASE) for word in words):
+            return number
+    return from_roman(text.translate(ROMAN_LOOKALIKES))
 
 
 def parse_caption(text: str) -> tuple[str, tuple[int, ...], str] | None:
@@ -231,8 +268,11 @@ class _Analyzer:
             ),
             None,
         )
+        exact = start is not None
+        if not exact and any(key == SectionKey.CONTENTS for key, _ in self._names):
+            start = self._contents_by_other_title()
         if start is not None:
-            self._result.sections.append(SectionStart(start, SectionKey.CONTENTS, True))
+            self._result.sections.append(SectionStart(start, SectionKey.CONTENTS, exact))
             self._result.roles[start] = Role.SECTION
             self._read_contents(start + 1)
         for block in self._blocks:
@@ -240,6 +280,23 @@ class _Analyzer:
                 if self._result.roles[block.index] != Role.CONTENTS:
                     self._result.roles[block.index] = Role.CONTENTS
                     self._result.contents.append(self._contents_entry(block.index, block.full_text))
+
+    def _contents_by_other_title(self) -> int | None:
+        """A line such as "Reja" or "Оглавление" that has lines of contents after it."""
+        for block in self._blocks:
+            if not isinstance(block, Paragraph) or block.in_toc:
+                continue
+            if normalize(block.text).strip(" .:") not in _CONTENTS_TITLES:
+                continue
+            following = [b for b in self._blocks[block.index + 1 :][:12] if not _is_blank(b)][:4]
+            lines = [
+                isinstance(b, Paragraph)
+                and (b.in_toc or self._contents_entry(b.index, b.full_text).identity is not None)
+                for b in following
+            ]
+            if sum(lines) >= 2 or following and isinstance(following[0], Table):
+                return block.index
+        return None
 
     def _read_contents(self, start: int) -> None:
         """Read typed contents until the text itself begins."""
@@ -298,15 +355,39 @@ class _Analyzer:
     # Headings
 
     def _find_headings(self) -> None:
+        titles = {(e.level, e.numbers): _letters(e.title) for e in self._result.contents if e.level}
+        plain: list[Heading] = []
         for block in self._blocks:
             if not isinstance(block, Paragraph) or self._result.roles[block.index] != Role.TEXT:
                 continue
-            heading = self._heading(block)
+            heading = self._heading(block, titles)
             if heading:
                 self._result.headings.append(heading)
                 self._result.roles[block.index] = Role.HEADING
+                if heading.numbers and not self._stands_out(block):
+                    plain.append(heading)
+        self._drop_mentions(plain)
 
-    def _heading(self, block: Paragraph) -> Heading | None:
+    def _drop_mentions(self, plain: list[Heading]) -> None:
+        """The introduction often lists the chapters. Only the real heading of each one is kept."""
+        headings = self._result.headings
+        for heading in plain:
+            key = (heading.level, heading.numbers, heading.is_summary)
+            same = [h for h in headings if (h.level, h.numbers, h.is_summary) == key]
+            if any(h not in plain for h in same) or same[-1] is not heading:
+                headings.remove(heading)
+                self._result.roles[heading.index] = Role.TEXT
+
+    @staticmethod
+    def _stands_out(block: Paragraph) -> bool:
+        return (
+            _outline_level(block) is not None
+            or block.is_bold
+            or block.is_uppercase
+            or block.format.alignment == "center"
+        )
+
+    def _heading(self, block: Paragraph, titles: dict[tuple, str]) -> Heading | None:
         text = block.full_text
         outline = _outline_level(block)
         if len(text) > 300 or parse_caption(text) or (outline is None and _is_list_item(text)):
@@ -320,11 +401,16 @@ class _Analyzer:
             return heading
         if heading is None:
             return None
-        signals = block.is_bold + (block.format.alignment == "center") + block.is_uppercase
-        if not signals and (len(text) > 150 or text.endswith(".") or heading.level > 1):
+        stands_out = self._stands_out(block)
+        # The same title in the contents proves that a line without any emphasis is a heading.
+        title = _letters(heading.title)
+        listed = bool(title) and titles.get((heading.level, heading.numbers)) == title
+        if not (stands_out or listed) and (
+            len(text) > 150 or text.endswith(".") or heading.level > 1
+        ):
             # "1.1 ..." without any emphasis is more often a list item or a sentence.
             return None
-        heading.index, heading.confident = block.index, signals > 0
+        heading.index, heading.confident = block.index, stands_out or listed
         return heading
 
     # Sections
@@ -425,10 +511,15 @@ class _Analyzer:
             first_break = (b.index for b in self._blocks if b.index and b.starts_page)
             starts = {next(first_break, 0): SectionKey.MAIN}
         chapter: int | None = None
+        known = {numbers[0] for numbers in chapters.values() if numbers}
+        paragraphs = {h.index: h.numbers[0] for h in result.headings if len(h.numbers) > 1}
         for index in range(len(self._blocks)):
             zone = starts.get(index, zone)
             if index in chapters:
                 chapter = chapters[index][0] if chapters[index] else (chapter or 0) + 1
+            elif known and paragraphs.get(index, chapter) not in known | {chapter}:
+                # "2.1" without a chapter 2: the heading of that chapter was not recognised.
+                chapter = paragraphs[index]
             if zone != SectionKey.MAIN:
                 chapter = None
             result.zones[index] = zone
@@ -441,6 +532,7 @@ class _Analyzer:
         result.headings = [h for h in result.headings if result.roles[h.index] == Role.HEADING]
 
     def _find_captions(self) -> None:
+        found: list[tuple[Caption, bool]] = []
         for block in self._blocks:
             if not isinstance(block, Paragraph) or self._result.roles[block.index] not in (
                 Role.TEXT,
@@ -458,15 +550,35 @@ class _Analyzer:
                 continue
             rest = block.full_text[len(prefix) :]
             continued = bool(_CONTINUED.match(rest.translate(APOSTROPHES)))
-            self._result.captions.append(
-                Caption(block.index, kind, numbers, prefix, target, continued)
+            if not continued and _is_mention(rest, emphasized):
+                continue
+            found.append(
+                (Caption(block.index, kind, numbers, prefix, target, continued), emphasized)
             )
+        for caption, emphasized in found:
+            if not emphasized and self._has_better_caption(caption, found):
+                continue
+            block, kind, target = self._blocks[caption.index], caption.kind, caption.object_index
+            self._result.captions.append(caption)
             if self._result.roles[block.index] == Role.TEXT:
                 self._result.roles[block.index] = Role.CAPTION
             if kind == "table" and target is not None and target > block.index:
                 for between in range(block.index + 1, target):
                     if self._result.roles[between] == Role.TEXT:
                         self._result.roles[between] = Role.CAPTION
+
+    @staticmethod
+    def _has_better_caption(caption: Caption, found: list[tuple[Caption, bool]]) -> bool:
+        """The same number near the same object twice: one of the lines only mentions it."""
+        if caption.object_index is None or caption.continued:
+            return False
+        return any(
+            emphasized
+            and other.index != caption.index
+            and (other.kind, other.numbers, other.object_index)
+            == (caption.kind, caption.numbers, caption.object_index)
+            for other, emphasized in found
+        )
 
     def _captioned_object(self, block: Paragraph, kind: str) -> int | None:
         wanted = Role.TABLE if kind == "table" else Role.FIGURE
@@ -528,6 +640,25 @@ def _outline_level(block: Paragraph) -> int | None:
     if match := re.match(r"heading ([1-3])$", block.style_name, re.IGNORECASE):
         return int(match.group(1))
     return None
+
+
+def _is_blank(block: Block) -> bool:
+    return isinstance(block, Paragraph) and block.is_empty
+
+
+def _letters(text: str) -> str:
+    return "".join(c for c in normalize(text) if c.isalnum())
+
+
+def _is_mention(rest: str, emphasized: bool) -> bool:
+    """Whether "3.1-jadval" begins a sentence, as in "3.1-jadval ma'lumotlari ko'rsatadiki".
+
+    A title begins with a capital letter or after a full stop or a dash.
+    """
+    rest = rest.lstrip()
+    if rest[:1] in (",", ";"):
+        return True
+    return rest[:1].islower() and (not emphasized or rest.endswith((".", ":", "!", "?")))
 
 
 def _is_list_item(text: str) -> bool:

@@ -177,6 +177,8 @@ def _crossref(item: dict) -> dict:
 
 
 def plan_service(sessions, provider=None, catalogues=None, daily_requests: int = 20) -> PlanService:
-    settings = load_ai_settings().model_copy(update={"daily_requests": daily_requests})
+    # The prices of one provider, whichever is chosen in ai.yaml now.
+    update = {"provider": "anthropic", "daily_requests": daily_requests}
+    settings = load_ai_settings().model_copy(update=update)
     assistant = PlanAssistant(provider or FakeProvider(), DatabaseCallLog(sessions, settings))
     return PlanService(sessions, assistant, (catalogues or Catalogues()).finder())

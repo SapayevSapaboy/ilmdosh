@@ -3,28 +3,35 @@ import logging
 import signal
 
 from aiogram import Bot, Dispatcher
+from aiogram.exceptions import TelegramAPIError
 from aiogram.fsm.storage.base import BaseEventIsolation, BaseStorage
 from aiogram.fsm.storage.redis import RedisEventIsolation, RedisStorage
+from aiogram.types import BotCommand
 from arq import ArqRedis, create_pool
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.ai_settings import load_ai_settings
 from app.bot.context import Services
+from app.bot.flood import FairIsolation
 from app.bot.handlers import build_router
 from app.bot.heartbeat import beat
 from app.bot.progress import FixNotifier, NoticeNotifier, ProgressNotifier
-from app.bot.webhook import PATH, Webhook, serve
+from app.bot.watch import Watch
+from app.bot.webhook import PATH, STOP_SECONDS, Webhook, serve
 from app.config import BotSettings, Settings, get_bot_settings
 from app.db import create_engine, create_sessions
 from app.errors import SentrySender, collect, keep_shipping
-from app.logs import setup_logging
+from app.i18n import translate
+from app.logs import log_failure, setup_logging
 from app.queue import ArqWorkQueue, redis_settings
+from app.repositories.health import HealthRepository
 from app.repositories.limits import LimitRepository
 from app.services.access import AccessService
 from app.services.ai import build_provider
 from app.services.catalog import CatalogService
 from app.services.checks import CheckService
 from app.services.fixes import FixService
+from app.services.health import HealthService, all_probes
 from app.services.limits import DailyLimit
 from app.services.notices import NoticeService
 from app.services.orders import OrderService
@@ -40,6 +47,9 @@ STATE_SECONDS = 14 * 24 * 3600
 LOCK_SECONDS = 300
 # A student who waits for the AI takes a place for minutes, and the others must not notice it.
 MAX_UPDATES_AT_ONCE = 100
+COMMANDS = ("start", "help", "cancel")
+
+logger = logging.getLogger(__name__)
 
 
 def build_dispatcher(
@@ -83,11 +93,27 @@ def build_services(
     )
 
 
+async def show_commands(bot: Bot) -> None:
+    """The list behind the "/" button. Uzbek is shown to everybody whose language is not known."""
+    try:
+        for lang, code in (("uz", None), ("ru", "ru")):
+            commands = [
+                BotCommand(command=name, description=translate(f"command.{name}", lang))
+                for name in COMMANDS
+            ]
+            await bot.set_my_commands(commands, language_code=code)
+    except TelegramAPIError as exc:
+        # The bot works without it.
+        log_failure(logger, "The list of commands", exc)
+
+
 async def receive_updates(bot: Bot, dispatcher: Dispatcher, settings: BotSettings) -> None:
     if settings.domain is None:
         # An address that was set before would not let the bot ask for updates.
         await bot.delete_webhook()
-        await dispatcher.start_polling(bot, tasks_concurrency_limit=MAX_UPDATES_AT_ONCE)
+        await dispatcher.start_polling(
+            bot, tasks_concurrency_limit=MAX_UPDATES_AT_ONCE, tasks_shutdown_timeout=STOP_SECONDS
+        )
         return
     stop, secret = asyncio.Event(), settings.webhook_secret.get_secret_value()
     for name in (signal.SIGTERM, signal.SIGINT):
@@ -115,7 +141,7 @@ async def main() -> None:
             services = build_services(settings, engine, redis, f"https://t.me/{me.username}")
             dispatcher = build_dispatcher(
                 RedisStorage(redis, state_ttl=STATE_SECONDS, data_ttl=STATE_SECONDS),
-                RedisEventIsolation(redis, lock_kwargs={"timeout": LOCK_SECONDS}),
+                FairIsolation(RedisEventIsolation(redis, lock_kwargs={"timeout": LOCK_SECONDS})),
                 services,
             )
             notices = NoticeService(create_sessions(engine))
@@ -124,9 +150,13 @@ async def main() -> None:
                 FixNotifier(bot, services),
                 NoticeNotifier(bot, notices, settings.admin_telegram_id),
             ]
+            await show_commands(bot)
             works = [beat(), keep_shipping(errors, redis), *(n.run() for n in notifiers)]
             if settings.sentry_dsn:
                 works.append(SentrySender(settings.sentry_dsn.get_secret_value()).run(redis))
+            if settings.admin_telegram_id is not None:
+                health = HealthService(all_probes(HealthRepository(settings, engine, redis)))
+                works.append(Watch(bot, health, settings.admin_telegram_id).run())
             tasks = [asyncio.create_task(work) for work in works]
             try:
                 await receive_updates(bot, dispatcher, settings)

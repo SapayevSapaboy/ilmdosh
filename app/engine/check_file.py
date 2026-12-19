@@ -19,7 +19,7 @@ from docengine.integrity import IntegrityError
 from docengine.package import DocumentError
 from docengine.rendering import convert_to_docx, is_old_word, locate_pages
 from docengine.report import build_change_report, build_report
-from docengine.template import TemplateConfig
+from docengine.template import TemplateConfig, unchecked
 
 
 def check(folder: Path) -> dict:
@@ -35,7 +35,9 @@ def check(folder: Path) -> dict:
     if job["fix"]:
         return _fix(folder, data, config, source, job, note)
     result = check_document(data, config, locate_pages)
-    content = build_content(result, source, job["lang"])
+    if not result.looks_like_thesis and not job["confirmed"]:
+        return {"error": "not_a_thesis"}
+    content = build_content(result, source, job["lang"], unchecked(config))
     content = replace(content, notes=note + content.notes)
     (folder / "report.pdf").write_bytes(build_report(content))
     issues = [asdict(issue) for issue in result.issues]

@@ -6,12 +6,26 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import Sessions
-from app.models import Document, FileAccess, Notice, TemplateRequest, University, User
+from app.models import (
+    Check,
+    Complaint,
+    Document,
+    FileAccess,
+    Notice,
+    TemplateRequest,
+    University,
+    User,
+)
 from app.models.enums import NoticeKind
 from app.repositories.orders import OrderRepository
 from app.services.limits import utc_now
 
-TO_ADMIN = (NoticeKind.ADMIN_REFUND, NoticeKind.ADMIN_REVIEW, NoticeKind.ADMIN_REFUNDED)
+TO_ADMIN = (
+    NoticeKind.ADMIN_REFUND,
+    NoticeKind.ADMIN_REVIEW,
+    NoticeKind.ADMIN_REFUNDED,
+    NoticeKind.ADMIN_COMPLAINT,
+)
 TO_STUDENT = (
     NoticeKind.STUDENT_REFUND,
     NoticeKind.STUDENT_REFUNDED,
@@ -41,6 +55,8 @@ class NoticeView:
     access_id: int | None = None
     reason: str | None = None
     work_date: datetime | None = None
+    # The number of the work in the panel.
+    document_id: int | None = None
 
 
 class NoticeService:
@@ -63,6 +79,8 @@ class NoticeService:
                 return await self._about_access(session, notice)
             if notice.request_id is not None:
                 return await self._about_request(session, notice)
+            if notice.complaint_id is not None:
+                return await self._about_complaint(session, notice)
             order = await repository.get(notice.order_id)
             user = await repository.user(order.user_id)
             payment = fix = None
@@ -113,6 +131,21 @@ class NoticeService:
             access_id=access.id,
             reason=access.reason,
             work_date=document.created_at,
+        )
+
+    @staticmethod
+    async def _about_complaint(session: AsyncSession, notice: Notice) -> NoticeView:
+        """The words of the student are only in the panel."""
+        complaint = await session.get_one(Complaint, notice.complaint_id)
+        check = await session.get_one(Check, complaint.check_id)
+        document = await session.get_one(Document, check.document_id)
+        user = await session.get_one(User, document.user_id)
+        return NoticeView(
+            id=notice.id,
+            kind=notice.kind,
+            telegram_id=user.telegram_id,
+            lang=user.lang,
+            document_id=document.id,
         )
 
     async def mark_sent(self, notice_id: int) -> None:

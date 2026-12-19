@@ -4,7 +4,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Check, DailyChecks, Document, Issue, Template, User
+from app.models import Check, Complaint, DailyChecks, Document, Issue, Template, User
 from app.models.enums import CheckStatus
 
 ACTIVE = (CheckStatus.QUEUED, CheckStatus.RUNNING)
@@ -14,7 +14,7 @@ class CheckRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def add(self, entity: Document | Check) -> None:
+    async def add(self, entity: Document | Check | Complaint) -> None:
         self._session.add(entity)
         await self._session.flush()
 
@@ -71,6 +71,9 @@ class CheckRepository:
         query = select(Issue).where(Issue.check_id == check_id).order_by(Issue.id)
         return list(await self._session.scalars(query))
 
+    async def complaint(self, check_id: int) -> Complaint | None:
+        return await self._session.scalar(select(Complaint).where(Complaint.check_id == check_id))
+
     async def view(self, check_id: int) -> tuple[Check, Document, User, Template] | None:
         query = (
             select(Check, Document, User, Template)
@@ -95,7 +98,7 @@ class CheckRepository:
 
     async def not_shown(self, limit: int) -> list[int]:
         """Checks whose progress message is out of date."""
-        unfinished = [status.value for status in ACTIVE]
+        unfinished = ["", *(status.value for status in ACTIVE)]
         query = (
             select(Check.id)
             .where(Check.shown_status.in_(unfinished), Check.status != Check.shown_status)

@@ -92,7 +92,6 @@ class FixService:
                 document_id=document.id,
                 is_first=False,
                 message_id=message_id,
-                shown_status=FixStatus.QUEUED.value,
             )
             await repository.add(fix)
         try:

@@ -9,9 +9,10 @@ import pytest
 
 from app.engine import server, wire
 from app.engine.alive import is_alive
+from app.repositories.health import ENGINE_KEY
 from app.services.processing import EngineJob
 from app.services.reports import TemplateSource
-from app.worker.engine import RemoteEngine
+from app.worker.engine import RemoteEngine, keep_watch
 from docengine.rendering import _convert
 from tests.fakes import SECRET_WORDS, docx
 from tests.thesis import config
@@ -30,7 +31,7 @@ async def engine():
 
 
 def job(data: bytes) -> EngineJob:
-    return EngineJob(data, config(), SOURCE, "uz")
+    return EngineJob(data, config(), SOURCE, "uz", confirmed=True)
 
 
 def processes(name: bytes) -> list[str]:
@@ -55,6 +56,31 @@ async def test_docx_and_old_doc_are_checked(engine):
         assert "section.missing" in {issue.message_key for issue in result.issues}
         # Words of the work are only in the report.
         assert SECRET_WORDS not in str(result.issues)
+
+
+async def test_file_that_is_not_a_dissertation_is_asked_about(engine):
+    letter = EngineJob(docx("Hurmatli rektor, ariza yozaman."), config(), SOURCE, "uz")
+    result = await engine(letter)
+    assert result.error == "not_a_thesis" and not result.issues and not result.report
+
+
+async def test_worker_tells_that_the_engine_is_alive(engine, monkeypatch):
+    class Redis:
+        def __init__(self):
+            self.keys = {}
+
+        async def set(self, key, value, ex):
+            self.keys[key] = ex
+
+    monkeypatch.setattr("app.worker.engine.WATCH_SECONDS", 0.01)
+    host, port = engine._address
+    for address, seen in ((port, True), (1, False)):
+        redis = Redis()
+        watch = asyncio.create_task(keep_watch(host, address, redis))
+        await asyncio.sleep(0.5)
+        assert not watch.done()
+        watch.cancel()
+        assert (ENGINE_KEY in redis.keys) is seen
 
 
 async def test_bad_files_give_a_code(engine):

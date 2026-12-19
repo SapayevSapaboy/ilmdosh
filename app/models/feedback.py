@@ -22,6 +22,17 @@ class Feedback(CreatedAtMixin, Base):
     price: Mapped[int | None] = mapped_column(comment="Asked price, UZS (so'm)")
 
 
+class Complaint(CreatedAtMixin, Base):
+    """The student says that the result of a check is wrong. Deleted together with the work."""
+
+    __tablename__ = "complaints"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    check_id: Mapped[int] = mapped_column(ForeignKey("checks.id", ondelete="CASCADE"), unique=True)
+    # NULL when the student did not explain it.
+    comment: Mapped[str | None] = mapped_column(String(1000))
+
+
 class TemplateRequest(CreatedAtMixin, Base):
     """A student asks to add the requirements of a university that has no template."""
 

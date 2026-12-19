@@ -27,7 +27,7 @@ from app.services.admin.requests import RequestPanel
 from app.services.admin.templates import TemplatePanel
 from app.services.checks import CheckService
 from app.services.fixes import FixService
-from app.services.health import HealthService
+from app.services.health import HealthService, all_probes
 from app.services.limits import DailyLimit
 from app.services.payments import PaymentService, build_providers
 from app.services.trials import TrialService
@@ -46,7 +46,11 @@ class WithoutQuery(logging.Filter):
 
 
 def build_panel(
-    settings: Settings, engine: AsyncEngine, redis: ArqRedis, payments: PaymentService
+    settings: Settings,
+    engine: AsyncEngine,
+    redis: ArqRedis,
+    payments: PaymentService,
+    health: HealthService,
 ) -> Panel:
     sessions, storage, queue = create_sessions(engine), open_storage(settings), ArqWorkQueue(redis)
     checks = CheckService(sessions, storage, queue, DailyLimit(LimitRepository(redis)))
@@ -62,6 +66,7 @@ def build_panel(
         fixes=FixService(sessions, storage, queue, checks),
         payments=payments,
         payment_test_mode=settings.payment_test_mode,
+        health=health,
     )
 
 
@@ -71,18 +76,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = create_engine(settings.database_url)
     redis = await create_pool(redis_settings(settings))
     shipping = asyncio.create_task(keep_shipping(app.state.errors, redis))
-    repository = HealthRepository(settings, engine, redis)
-    app.state.health_service = HealthService(
-        {
-            "database": repository.ping_database,
-            "redis": repository.ping_redis,
-            "storage": repository.ping_storage,
-        }
-    )
+    health = HealthService(all_probes(HealthRepository(settings, engine, redis)))
+    app.state.health_service = health
     tariffs = load_tariffs()
     payments = PaymentService(create_sessions(engine), ArqWorkQueue(redis), tariffs)
     app.state.payment_providers = build_providers(settings, payments, tariffs)
-    app.state.panel = build_panel(settings, engine, redis, payments)
+    app.state.panel = build_panel(settings, engine, redis, payments, health)
     try:
         yield
     finally:

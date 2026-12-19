@@ -8,9 +8,9 @@ from datetime import datetime, timedelta
 
 from app.db import Sessions
 from app.logs import log_failure
-from app.models import Check, Document
+from app.models import Check, Complaint, Document, Notice
 from app.models import Issue as IssueRow
-from app.models.enums import CheckStatus, FixStatus, OrderStatus
+from app.models.enums import CheckStatus, FixStatus, NoticeKind, OrderStatus
 from app.queue import WorkQueue
 from app.repositories.checks import ACTIVE, CheckRepository
 from app.repositories.orders import WORKING, OrderRepository
@@ -31,6 +31,10 @@ KEEP_DAYS = 14
 WORKS_SHOWN = 10
 # The same file may pass next time. Other errors need another file.
 RETRYABLE = {"timeout", "internal", "render_failed", "doc_failed"}
+# The student may insist that this is a dissertation.
+NOT_A_THESIS = "not_a_thesis"
+REPEATABLE = RETRYABLE | {NOT_A_THESIS}
+MAX_COMMENT = 1000
 
 
 class CheckRefused(Exception):
@@ -62,6 +66,10 @@ class CheckView:
     @property
     def retryable(self) -> bool:
         return self.status == CheckStatus.FAILED and self.error in RETRYABLE
+
+    @property
+    def doubtful(self) -> bool:
+        return self.status == CheckStatus.FAILED and self.error == NOT_A_THESIS
 
 
 @dataclass(frozen=True)
@@ -125,7 +133,7 @@ class CheckService:
             if row is None or row[1].user_id != user_id:
                 return False
             check, document = row
-            if check.status != CheckStatus.FAILED or check.error not in RETRYABLE:
+            if check.status != CheckStatus.FAILED or check.error not in REPEATABLE:
                 return False
             if not await self._limit.take(user_id, document.file_key):
                 raise CheckRefused("limit")
@@ -249,8 +257,22 @@ class CheckService:
             await UserRepository(session).save_feedback(user_id, check_id, **values)
             return True
 
+    async def complain(self, check_id: int, user_id: int, comment: str | None) -> bool:
+        """Tell the administrator that the result is wrong. False: told already, or no such work."""
+        async with self._sessions.begin() as session:
+            repository = CheckRepository(session)
+            row = await repository.locked(check_id)
+            if row is None or row[1].user_id != user_id or await repository.complaint(check_id):
+                return False
+            complaint = Complaint(check_id=check_id, comment=comment and comment[:MAX_COMMENT])
+            await repository.add(complaint)
+            session.add(Notice(kind=NoticeKind.ADMIN_COMPLAINT, complaint_id=complaint.id))
+            return True
+
 
 def _put_back(check: Check) -> None:
+    # Whoever repeats such a check has seen the question and wants the report.
+    check.confirmed = check.confirmed or check.error == NOT_A_THESIS
     check.status, check.shown_status = CheckStatus.QUEUED, CheckStatus.QUEUED.value
     check.error = check.error_detail = check.started_at = check.finished_at = None
 

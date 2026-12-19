@@ -42,6 +42,8 @@ class EngineJob:
     fix: bool = False
     # The work that was paid for, to compare the file with.
     fingerprint: list[int] | None = None
+    # Check the file even when it does not look like a dissertation.
+    confirmed: bool = False
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,7 @@ async def load_job(
     use_drafts: bool,
     fix: bool = False,
     fingerprint: list[int] | None = None,
+    confirmed: bool = False,
 ) -> EngineJob:
     async with sessions() as session:
         repository = TemplateRepository(session)
@@ -83,7 +86,7 @@ async def load_job(
         source = await source_of(resolved.template, repository)
         user = await UserRepository(session).get(document.user_id)
     data = await storage.get(document.file_key)
-    return EngineJob(data, resolved.config, source, user.lang, fix, fingerprint)
+    return EngineJob(data, resolved.config, source, user.lang, fix, fingerprint, confirmed)
 
 
 class CheckProcessor:
@@ -115,9 +118,14 @@ class CheckProcessor:
         detail = None
         try:
             async with asyncio.timeout(self._timeout):
-                result = await self._engine(
-                    await load_job(self._sessions, self._storage, document, self._use_drafts)
+                job = await load_job(
+                    self._sessions,
+                    self._storage,
+                    document,
+                    self._use_drafts,
+                    confirmed=check.confirmed,
                 )
+                result = await self._engine(job)
             if result.error is None:
                 await self._finish(check_id, document.file_key, result)
                 return

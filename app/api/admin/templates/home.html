@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Bosh sahifa{% endblock %}
 {% block content %}
+{% if down %}<p class="note bad" role="alert">Ishlamayapti: {{ down|join(", ") }}. Fayllar tekshirilmay qolgan bo'lishi mumkin.</p>{% endif %}
 <h1>Kutayotgan ishlar</h1>
 <div class="table"><table>
   <thead><tr><th>Ish</th><th class="number">Soni</th></tr></thead>
@@ -9,6 +10,7 @@
     <tr><td><a href="/admin/orders?status=refunds">Qaytarilishi kerak bo'lgan to'lovlar</a></td><td class="number">{{ todo.refunds }}</td></tr>
     <tr><td><a href="/admin/orders?status=reviews">To'langan ishga o'xshamagan fayllar</a></td><td class="number">{{ todo.reviews }}</td></tr>
     <tr><td><a href="/admin/errors">So'nggi 24 soatdagi dastur xatolari</a></td><td class="number">{{ todo.failures }}</td></tr>
+    <tr><td><a href="/admin/complaints">Natijadan shikoyatlar</a></td><td class="number">{{ todo.complaints }}</td></tr>
   </tbody>
 </table></div>
 {% endblock %}

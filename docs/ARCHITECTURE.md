@@ -32,10 +32,11 @@ bot, api, worker -> services -> repositories -> models -> PostgreSQL
 
 ## Tekshiruv oqimi
 
-1. Bot faylni qabul qiladi, hajmi va turini tekshiradi.
+1. Bot faylni qabul qiladi, hajmi va turini tekshiradi. "Qabul qilindi" deb faqat fayl saqlangandan keyin yozadi: orada bot o'chsa, talaba faylni qayta yuborishini biladi.
 2. Service faylni S3 ga saqlaydi, `documents` va `checks` yozuvini yaratadi, navbatga faqat `check_id` ni qo'yadi.
 3. Worker faylni S3 dan, shablonni bazadan oladi va `engine` ga yuboradi. DOC bo'lsa, u LibreOffice orqali DOCX qiladi.
 4. Shablonlar birlashtiriladi: fakultet > OTM > umumiy.
+   Faylda boblar ham, mundarija ham topilmasa (`looks_like_thesis`), hisobot tuzilmaydi: bot "to'g'ri faylmi?" deb so'raydi. Talaba "Baribir tekshirish" ni bossa, `checks.confirmed` bilan qayta tekshiriladi.
 5. `docengine` xatolar ro'yxatini qaytaradi, natija `issues` ga yoziladi, PDF hisobot S3 ga tushadi.
 6. Bot bazadagi holatni kuzatib, bitta xabarni yangilab turadi va PDF'ni yuboradi (`app/bot/progress.py`). Worker Telegram'ga murojaat qilmaydi.
 7. Worker har yarim soatda muddati o'tgan fayllarni va ularning yozuvlarini o'chiradi. `feedback` javoblari ishga bog'lanmagan holda qoladi.
@@ -45,6 +46,8 @@ Faylni worker emas, `engine` konteyneri ochadi, har birini alohida jarayonda (`a
 Kunlik limit Redis'da fayl kaliti bo'yicha sanaladi, kun Toshkent vaqti bilan almashadi. Natija bermagan tekshiruv limitga qaytariladi.
 
 Bazada dissertatsiya so'zlari turmaydi: `issues` da faqat bet, bo'lim va sarlavha raqami bor. Matn parchalari faqat PDF hisobotda.
+
+Talaba natijani xato deb bilsa, hisobot ostidagi tugma orqali yozadi (`complaints`). Administratorga Telegram'da faqat ish raqami boradi, izoh panelda ko'rinadi va ish bilan birga o'chadi.
 
 ## Tuzatish oqimi
 
@@ -106,7 +109,7 @@ Har qadam `plans` jadvalida saqlanadi, talaba istalgan joyidan davom ettiradi. R
 - **Manbalar.** AI faqat kalit so'z beradi. `sources.py` avval OpenAlex, keyin Crossref dan qidiradi. DOI doi.org reyestrida tasdiqlanmasa, manba ko'rsatilmaydi. Katalog javob bermasa, bu "topilmadi" emas, "qidirib bo'lmadi" deb aytiladi.
 - **Fayl.** `docengine/plan_document.py` DOCX ni talabaning OTM shabloni bo'yicha tuzadi. OTM tanlanmagan bo'lsa, umumiy ko'rinishda.
 
-Bot javobni kutib turadi: AI ga 220, manbalarga 50 soniyagacha. Shuning uchun bir vaqtda 100 tagacha xabar ishlanadi (`MAX_UPDATES_AT_ONCE`), fayl yuklab olish esa 10 ta bilan cheklangan.
+Bot javobni kutib turadi: AI ga 220, manbalarga 50 soniyagacha. Shuning uchun bir vaqtda 100 tagacha xabar ishlanadi (`MAX_UPDATES_AT_ONCE`), fayl yuklab olish esa 10 ta bilan cheklangan. Bitta talabaning navbatda 5 tadan ortiq xabari turmaydi, ortig'i tashlab yuboriladi (`app/bot/flood.py`).
 
 ## Ishonch chegaralari
 
@@ -117,5 +120,6 @@ Bot javobni kutib turadi: AI ga 220, manbalarga 50 soniyagacha. Shuning uchun bi
 - **Shifrlash.** `app/crypto.py`, AES-256-GCM. Fayllar, zaxira va TOTP uchun `ENCRYPTION_KEY` dan alohida kalitlar chiqariladi. Shifr fayl nomiga bog'langan, shuning uchun fayllarni o'zaro almashtirib bo'lmaydi.
 - **Saqlash muddati.** Ish 14 kun, sinov 1 kun, talab hujjati so'rov yopilgach 30 kun, ko'pi bilan 180 kun. Worker'ning `purge` vazifasi har yarim soatda o'chiradi. Bazada yozuvi yo'q faylni MinIO qoidasi biroz keyinroq o'chiradi.
 - **Xatolar.** Har xizmat xato turi va kod qatorini Redis'ga qo'yadi, bot ularni Sentry'ga yuboradi (`app/errors.py`). Kutubxona xatolarining matni logga ham, Sentry'ga ham tushmaydi.
+- **Holat.** `/health` butun tizimni, `/health/api` (Docker uchun) faqat api'ga keraklilarini tekshiradi. Worker o'zi va `engine` tirikligini Redis'ga yozib turadi. Ishlamay qolgan qismni bot administratorga aytadi (`app/bot/watch.py`).
 - **Zaxira.** `app/backup.py` har kecha soat 3 da bazadan nusxa oladi, uni vaqtinchalik bazaga tiklab solishtiradi.
 - PostgreSQL shablon, holat va natijani, S3 fayllarni, Redis navbat, FSM va kunlik limitni saqlaydi.

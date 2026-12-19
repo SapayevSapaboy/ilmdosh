@@ -9,7 +9,7 @@ from docengine.issues import Finding, Issue, Location, Severity
 from docengine.package import DocumentError, DocxPackage
 from docengine.rules import RULES, Context, PageMap
 from docengine.structure import analyze
-from docengine.template import TemplateConfig
+from docengine.template import SectionKey, TemplateConfig
 
 # Problems that mean a part of the work is not written yet.
 INCOMPLETE_KEYS = {
@@ -32,6 +32,8 @@ PageLocator = Callable[[DocxPackage], PageMap]
 class CheckResult:
     issues: list[Issue]
     page_count: int | None
+    # False for a letter, a contract or an article: there are neither chapters nor contents.
+    looks_like_thesis: bool = True
 
     @property
     def incomplete(self) -> list[Issue]:
@@ -51,8 +53,13 @@ def check_document(
 
 
 def summarize(context: Context, findings: list[Finding]) -> CheckResult:
+    structure = context.structure
     return CheckResult(
-        group_findings(findings, context), context.pages.total if context.pages else None
+        group_findings(findings, context),
+        context.pages.total if context.pages else None,
+        any(h.numbers for h in structure.main_chapters)
+        or structure.section(SectionKey.CONTENTS) is not None
+        or bool(structure.contents),
     )
 
 

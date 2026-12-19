@@ -7,9 +7,9 @@ from app.engine.server import JOB, PORT, RESULT
 from app.engine.wire import receive, send
 
 
-async def is_alive(port: int = PORT) -> bool:
+async def is_alive(port: int = PORT, host: str = "127.0.0.1") -> bool:
     async with asyncio.timeout(5):
-        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        reader, writer = await asyncio.open_connection(host, port)
         try:
             await send(writer, {}, JOB)
             return await receive(reader, RESULT) == {}

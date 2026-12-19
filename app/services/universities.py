@@ -56,6 +56,9 @@ GENERIC = set(
 )
 
 
+_TYPES = ("universitet", "institut", "akademiya")
+
+
 def search(query: str, universities: Iterable[Named]) -> list[Named]:
     """The closest names, the best first."""
     asked = words(query)
@@ -75,9 +78,38 @@ def _score(asked: list[str], name: list[str]) -> float:
     for word in asked:
         weight = GENERIC_WEIGHT if word in GENERIC else 1.0
         best = max(_similarity(word, other) for other in name)
+        if _shortens(word, name):
+            best = 1.0
         total += weight * (best if best >= MIN_WORD_SCORE else 0.0)
         weights += weight
     return total / weights
+
+
+def _shortens(word: str, name: list[str]) -> bool:
+    """TATU, O'zMU, SamDU, ToshDO'TAU: letters of the words in a row, up to the kind of the place.
+
+    The first word may give up to four letters, the others give one. "va" is often left out.
+    """
+    return len(word) >= 3 and any(
+        word.startswith(first[:size]) and _initials(word[size:], name[start + 1 :])
+        for start, first in enumerate(name)
+        for size in range(1, min(len(first), 4) + 1)
+    )
+
+
+def _initials(letters: str, rest: list[str]) -> bool:
+    if not letters or not rest:
+        return False
+    word, *others = rest
+    if word == "va" and _initials(letters, others):
+        return True
+    for size in (1, 2) if word[:2] in ("sh", "ch") else (1,):
+        if letters.startswith(word[:size]):
+            if letters == word[:size] and word.startswith(_TYPES):
+                return True
+            if _initials(letters[size:], others):
+                return True
+    return False
 
 
 def _similarity(word: str, other: str) -> float:

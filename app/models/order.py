@@ -119,10 +119,14 @@ class Notice(CreatedAtMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[NoticeKind] = mapped_column(enum_column(NoticeKind, "kind"))
-    # What the message is about: an order, a request for a university or a request to open a file.
+    # What the message is about: an order, a request for a university, a request to open a file
+    # or a complaint.
     order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"))
     request_id: Mapped[int | None] = mapped_column(ForeignKey("template_requests.id"))
     access_id: Mapped[int | None] = mapped_column(ForeignKey("file_access.id", ondelete="CASCADE"))
+    complaint_id: Mapped[int | None] = mapped_column(
+        ForeignKey("complaints.id", ondelete="CASCADE")
+    )
     payment_id: Mapped[int | None] = mapped_column(ForeignKey("payments.id"))
     fix_id: Mapped[int | None] = mapped_column(ForeignKey("fixes.id", ondelete="CASCADE"))
     sent_at: Mapped[datetime | None] = mapped_column(index=True)

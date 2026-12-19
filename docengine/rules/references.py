@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from docengine.document import Paragraph
 from docengine.issues import Finding, Severity
 from docengine.rules.base import TEXT_ZONES, Context, differs, show
-from docengine.rules.layout import MISMATCH_SHARE
+from docengine.rules.layout import MISMATCH_SHARE, other_font
 from docengine.structure import Role, normalize
 from docengine.template import SectionKey
 
@@ -76,6 +76,8 @@ class ReferenceRule:
         if start and expected.min_count and len(entries) < expected.min_count:
             params = {"expected": expected.min_count, "actual": len(entries)}
             yield Finding("reference", "reference.too_few", block=list_index, params=params)
+        for entry in entries:
+            yield from other_font(context, entry.index, "reference")
         if expected.order == "alphabetical":
             yield from self._alphabetical(entries)
         if expected.citation == "brackets":

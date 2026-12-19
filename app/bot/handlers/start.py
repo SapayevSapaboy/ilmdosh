@@ -1,7 +1,7 @@
 """Language, consent and the main menu."""
 
 from aiogram import F, Router
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart, or_f
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
@@ -56,7 +56,14 @@ async def answer_consent(
     await callback.message.answer(t("bot.menu"), reply_markup=keyboards.main_menu(t.lang))
 
 
-@router.message(F.text.in_(keyboards.menu_texts("help")))
+@router.message(Command("cancel"))
+async def cancel(message: Message, state: FSMContext, t: Texts) -> None:
+    """Forgets the question that waits. Files, checks and plans stay."""
+    await state.clear()
+    await message.answer(t("bot.cancelled"), reply_markup=keyboards.main_menu(t.lang))
+
+
+@router.message(or_f(Command("help"), F.text.in_(keyboards.menu_texts("help"))))
 async def show_help(message: Message, state: FSMContext, t: Texts) -> None:
     await state.clear()
     text = t("bot.help", days=KEEP_DAYS, limit=FREE_CHECKS_PER_DAY)

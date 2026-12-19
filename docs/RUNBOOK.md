@@ -49,6 +49,8 @@ Click va Payme kabinetiga kiritiladigan manzillar: [README](../README.md#tolov).
 |---|---|
 | Holat | `docker compose ps`, hamma xizmat `healthy` bo'lsin |
 | Tashqi nazorat | Istalgan uptime xizmatiga `https://bot.example.uz/health` ni qo'shing. Server butunlay o'chsa, Sentry xabar bermaydi |
+| Telegram xabari | `ADMIN_TELEGRAM_ID` yozilgan bo'lsa, qaysidir qism 2-3 daqiqa ishlamasa, bot sizga yozadi, tiklangach ham aytadi. Botning o'zi o'chsa, buni faqat tashqi nazorat sezadi |
+| Shikoyatlar | Panel, "Natijadan shikoyatlar" |
 | Loglar | `docker compose logs --since 1h api bot worker engine backup` |
 | Zaxira | `docker compose ps backup`: 26 soatdan beri nusxa bo'lmasa, `unhealthy` |
 | Disk | `df -h`, `docker system df` |
@@ -137,6 +139,7 @@ Baza versiyasi o'zgargan bo'lsa, eski dastur yangi bazani tanimaydi. Avval to'xt
 |---|---|
 | Bot javob bermayapti | `docker compose logs --since 10m bot caddy`. Telegram nima deyotgani: `getWebhookInfo` (buyruq pastda) |
 | Sertifikat olinmadi | Domen server manziliga qarab turibdimi, 80 va 443 portlar ochiqmi: `docker compose logs caddy` |
+| `/health` da `worker` yoki `engine` xato | `docker compose ps worker engine`, `docker compose logs --since 10m worker engine`, keyin `docker compose up -d --wait worker engine` |
 | Tekshiruvlar kutib qolyapti | `docker compose ps worker engine`, `docker stats`. Protsessor va xotira yetarli bo'lsa, `.env` da `WORKER_JOBS` va `ENGINE_MEMORY` ni oshiring |
 | `DecryptionError` | `ENCRYPTION_KEY` boshqa yoki fayl shifrlanmagan (6-bo'lim) |
 | Payme 403 oladi | Serverda kelgan manzil o'zgarib qolgan (proksi yoki CDN orqali). Domen serverga to'g'ridan-to'g'ri qarasin |

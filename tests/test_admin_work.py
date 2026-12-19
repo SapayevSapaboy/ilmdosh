@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -269,6 +270,30 @@ async def test_file_is_opened_only_with_permission(database):
         assert "avval so'ralgan" in plain(await operator.post("/documents/1/ask", reason="error"))
 
 
+async def test_complaint_leads_to_the_work(database):
+    async with panel(database) as p:
+        operator = await p.entered("op", AdminRole.OPERATOR)
+        assert "Shikoyat yo'q" in plain(await operator.get("/complaints"))
+        await p.w.new_order(telegram_id=111)
+        await p.w.checks.complain(1, 1, "15-bet <b>raqami</b> to'g'ri")
+        assert "Natijadan shikoyatlar 1" in plain(await operator.get(""))
+        page = await operator.get("/complaints")
+        assert 'href="/admin/documents/1"' in page.text and "<b>raqami" not in page.text
+        assert "natija xato deb yozgan: 15-bet" in plain(await operator.get("/documents/1"))
+
+
+async def test_home_says_what_does_not_work(database):
+    class Health:
+        async def check(self):
+            return {"database": True, "worker": False}
+
+    async with panel(database) as p:
+        operator = await p.entered("op", AdminRole.OPERATOR)
+        assert "Ishlamayapti" not in plain(await operator.get(""))
+        p.app.state.panel = replace(p.app.state.panel, health=Health())
+        assert "Ishlamayapti: tekshiruvchi (worker)." in plain(await operator.get(""))
+
+
 async def test_permission_ends_by_itself(database):
     async with panel(database) as p:
         await p.w.new_order()
@@ -364,6 +389,7 @@ async def test_every_page_opens_with_data(database):
             "/orders",
             "/orders/1",
             "/errors?kind=all",
+            "/complaints",
             "/documents/1",
             "/statistics",
             "/audit",

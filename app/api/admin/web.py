@@ -21,6 +21,7 @@ from app.services.admin.requests import RequestPanel
 from app.services.admin.templates import TemplatePanel
 from app.services.checks import CheckService
 from app.services.fixes import FixService
+from app.services.health import HealthService
 from app.services.limits import TASHKENT
 from app.services.payments import PaymentService
 from app.services.refused import Refused
@@ -55,6 +56,7 @@ class Panel:
     payments: PaymentService
     # Payments are tests, and the page with money says so.
     payment_test_mode: bool = True
+    health: HealthService | None = None
 
 
 class SecurityHeaders:

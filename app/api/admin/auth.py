@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Request, Response
 
 from app.api.admin.web import COOKIE, Form, PanelDep, User, ensure_same_site, go, render, text
+from app.i18n import label
 from app.services.admin.accounts import SESSION_SECONDS
 from app.services.refused import Refused
 
@@ -49,4 +50,6 @@ async def logout(request: Request, _: Form, panel: PanelDep) -> Response:
 
 @router.get("")
 async def home(request: Request, _: User, panel: PanelDep) -> Response:
-    return render(request, "home.html", todo=await panel.overview.todo())
+    state = await panel.health.check() if panel.health else {}
+    down = [label(f"service.{name}") for name, works in state.items() if not works]
+    return render(request, "home.html", todo=await panel.overview.todo(), down=down)

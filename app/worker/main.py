@@ -19,7 +19,7 @@ from app.services.trials import TrialProcessor
 from app.services.users import UserService
 from app.storage import open_storage
 from app.tariffs import load_tariffs
-from app.worker.engine import RemoteEngine
+from app.worker.engine import RemoteEngine, keep_watch
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +42,15 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["orders"] = OrderService(sessions, load_tariffs())
     ctx["checks"] = CheckService(sessions, storage, queue, limit)
     ctx["users"] = UserService(sessions, storage)
-    ctx["shipping"] = asyncio.create_task(keep_shipping(collect("worker"), ctx["redis"]))
+    ctx["background"] = [
+        asyncio.create_task(keep_shipping(collect("worker"), ctx["redis"])),
+        asyncio.create_task(keep_watch(settings.engine_host, settings.engine_port, ctx["redis"])),
+    ]
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
-    ctx["shipping"].cancel()
+    for task in ctx["background"]:
+        task.cancel()
     await ctx["db"].dispose()
 
 

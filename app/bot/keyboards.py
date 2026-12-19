@@ -65,6 +65,12 @@ class AnswerButton(CallbackData, prefix="answer"):
     yes: bool
 
 
+class ComplaintButton(CallbackData, prefix="complaint"):
+    # "ask" or "send": without an explanation.
+    action: str
+    check_id: int
+
+
 class BuyButton(CallbackData, prefix="buy"):
     check_id: int
 
@@ -193,6 +199,11 @@ def help_buttons(lang: str) -> InlineKeyboardMarkup:
 
 
 def after_failure(view: CheckView) -> InlineKeyboardMarkup:
+    if view.doubtful:
+        return _column(
+            _button(translate("button.other_file", view.lang), MenuButton(action="check")),
+            _button(translate("button.check_anyway", view.lang), RetryButton(check_id=view.id)),
+        )
     if view.retryable:
         button = _button(translate("button.retry", view.lang), RetryButton(check_id=view.id))
     else:
@@ -217,8 +228,29 @@ def _buy_button(check_id: int, lang: str, price: int) -> InlineKeyboardButton:
     return _button(text, BuyButton(check_id=check_id))
 
 
+def _complaint_button(name: str, action: str, check_id: int, lang: str) -> InlineKeyboardButton:
+    data = ComplaintButton(action=action, check_id=check_id)
+    return _button(translate(f"button.{name}", lang), data)
+
+
+def complaint(check_id: int, lang: str) -> InlineKeyboardMarkup:
+    return _column(_complaint_button("complain", "ask", check_id, lang))
+
+
+def no_comment(check_id: int, lang: str) -> InlineKeyboardMarkup:
+    return _column(_complaint_button("no_comment", "send", check_id, lang))
+
+
 def buy(check_id: int, lang: str, price: int) -> InlineKeyboardMarkup:
-    return _column(_buy_button(check_id, lang, price))
+    return _column(
+        _buy_button(check_id, lang, price), _complaint_button("complain", "ask", check_id, lang)
+    )
+
+
+def would_buy(check_id: int, lang: str) -> InlineKeyboardMarkup:
+    markup = question("would_buy", check_id, lang)
+    markup.inline_keyboard += complaint(check_id, lang).inline_keyboard
+    return markup
 
 
 def report(check_id: int, lang: str, price: int | None) -> InlineKeyboardMarkup:
@@ -226,6 +258,7 @@ def report(check_id: int, lang: str, price: int | None) -> InlineKeyboardMarkup:
     markup = question("useful", check_id, lang)
     if price is not None:
         markup.inline_keyboard.append([_buy_button(check_id, lang, price)])
+    markup.inline_keyboard += complaint(check_id, lang).inline_keyboard
     return markup
 
 

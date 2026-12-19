@@ -36,8 +36,11 @@ def work(number: int, pages: int) -> bytes:
     style.font.name, style.font.size = "Times New Roman", Pt(14)
     style.paragraph_format.line_spacing = 1.5
     for page in range(pages):
+        if page % 10 == 0:
+            chapter = document.add_paragraph(f"{page // 10 + 1}-BOB. SINOV BOBI")
+            chapter.paragraph_format.page_break_before = page > 0
         heading = document.add_paragraph(f"{page // 10 + 1}.{page % 10 + 1}. Sarlavha {number}")
-        heading.paragraph_format.page_break_before = page > 0
+        heading.paragraph_format.page_break_before = page % 10 > 0
         for part in range(4):
             document.add_paragraph(f"{number}-{page}-{part}. {LONG}")
         document.add_paragraph(f"{page + 1}-jadval. Ko'rsatkichlar")

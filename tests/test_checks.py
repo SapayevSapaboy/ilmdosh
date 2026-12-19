@@ -7,6 +7,7 @@ from sqlalchemy import select, text
 from app.models import Issue
 from app.models.enums import CheckStatus
 from app.services.checks import CheckRefused
+from app.services.limits import FREE_CHECKS_PER_DAY
 from app.services.processing import EngineResult
 from docengine.issues import Severity
 from docengine.package import DocumentError
@@ -233,6 +234,44 @@ async def test_info_is_not_counted_as_a_problem(database):
         check_id = await w.checks.submit(user_id, template_id, 55, b"file")
         await w.processor.process(check_id)
         assert (await w.checks.view(check_id)).issues_count == 1
+
+
+async def test_student_insists_that_it_is_a_dissertation(database):
+    async with world(database) as w:
+        user, template = await user_with_template(w)
+        good, w.engine.result = w.engine.result, EngineResult(error="not_a_thesis")
+        check_id = await w.checks.submit(user, template, 5, b"letter")
+        await w.processor.process(check_id)
+        view = await w.checks.view(check_id)
+        assert view.doubtful and not view.retryable
+        assert await w.limit.left(user) == FREE_CHECKS_PER_DAY
+        assert w.engine.jobs[-1].confirmed is False
+
+        w.engine.result = good
+        assert await w.checks.retry(check_id, user, 5)
+        await w.processor.process(check_id)
+        assert w.engine.jobs[-1].confirmed is True
+        assert (await w.checks.view(check_id)).status == CheckStatus.DONE
+
+
+async def test_complaint_is_kept_once_and_deleted_with_the_work(database):
+    async with world(database) as w:
+        user, template = await user_with_template(w)
+        stranger = await w.users.get(2, "uz")
+        check_id = await w.checks.submit(user, template, 5, b"file")
+        await w.processor.process(check_id)
+        assert not await w.checks.complain(check_id, stranger.id, "x")
+        assert await w.checks.complain(check_id, user, "a" * 2000)
+        assert not await w.checks.complain(check_id, user, "yana")
+        async with w.sessions() as session:
+            assert await session.scalar(text("SELECT length(comment) FROM complaints")) == 1000
+        [notice_id] = await w.notices.unsent(with_admin=True)
+        view = await w.checks.view(check_id)
+        assert (await w.notices.view(notice_id)).document_id == view.document_id
+        await w.checks.delete(view.document_id, user)
+        async with w.sessions() as session:
+            for table in ("complaints", "notices"):
+                assert await session.scalar(text(f"SELECT count(*) FROM {table}")) == 0
 
 
 def test_every_error_code_has_a_text():

@@ -16,6 +16,7 @@
   {% for fix in page.fixes %}<tr><td>Tuzatish №{{ fix.id }}, <a href="/admin/orders/{{ fix.order_id }}">buyurtma №{{ fix.order_id }}</a></td><td>{{ m.tag("fix_status", fix.status) }}</td><td>{{ error_text(fix.error) if fix.error else "—" }}</td><td>{{ fix.finished_at|time }}</td></tr>{% endfor %}
   </tbody>
 </table></div>
+{% for complaint, _ in page.complaints %}<p class="note wait">Talaba {{ complaint.created_at|time }} da natija xato deb yozgan: {{ complaint.comment or "izohsiz" }}</p>{% endfor %}
 <h2>Faylni ochish</h2>
 {% if allowed %}
 <p class="note good">Talaba ruxsat bergan. Har ochish amallar jurnaliga yoziladi.</p>

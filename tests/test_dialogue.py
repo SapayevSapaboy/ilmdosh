@@ -87,9 +87,12 @@ async def test_whole_way_from_start_to_feedback(database, dispatcher):
         assert "Nizom" in text_of(ask_file) and "01.01.2025" in text_of(ask_file)
 
         [accepted] = await s.send_file("ish.DOCX")
-        assert text_of(accepted) == uz("bot.status_queued")
+        assert text_of(accepted) == uz("bot.status_loading")
         [check_id] = w.queue.ids
         notifier = ProgressNotifier(s.bot, w.services(ADMIN))
+        await notifier.tick()
+        # It is called accepted only after it has been saved.
+        assert text_of(s.telegram.sent[-1]) == uz("bot.status_queued")
         before = len(s.telegram.sent)
         await notifier.tick()
         assert len(s.telegram.sent) == before  # Nothing has changed yet.
@@ -138,7 +141,8 @@ async def test_wrong_files_are_explained(database, dispatcher):
         s = student(dispatcher, w)
         await agree(s)
         [answer] = await s.send_file("early.docx")
-        assert text_of(answer) == uz("bot.file_without_choice")
+        assert text_of(answer) == uz("bot.file_early") + "\n\n" + uz("bot.ask_university")
+        assert uz("button.common_check") in buttons(answer)
         await choose(s)
         mb = 1024 * 1024
         for name, size, key in (
@@ -155,6 +159,101 @@ async def test_wrong_files_are_explained(database, dispatcher):
         # The student is still at the same step.
         await s.send_file("ish.doc", 20 * mb)
         assert len(w.queue.ids) == 1
+
+
+async def test_early_file_repeats_the_question_that_waits(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        await w.add_template("Test universiteti", faculty="Huquq")
+        s = student(dispatcher, w)
+        await agree(s)
+
+        async def early(name: str = "ish.docx"):
+            [answer] = await s.send_file(name)
+            return answer
+
+        assert text_of(await early("ish.pdf")) == uz("bot.file_pdf")
+        await s.write(uz("button.check"))
+        assert text_of(await early("ish.pdf")) == uz("bot.file_pdf")
+        assert uz("bot.ask_university") in text_of(await early())
+        [found] = await s.write("Test")
+        await s.press(next(iter(buttons(found).values())))
+        answer = await early()
+        assert uz("bot.ask_faculty") in text_of(answer)
+        await s.press(buttons(answer)[uz("button.other_faculty")])
+        answer = await early()
+        assert uz("bot.ask_work_language") in text_of(answer)
+        assert w.queue.ids == []
+        await s.press(buttons(answer)[uz("lang.uz-latn")])
+        await early()
+        assert len(w.queue.ids) == 1
+
+        # Another file while the first one is being checked.
+        assert text_of(await early()) == uz("bot.refused_active")
+
+
+async def test_file_is_asked_about_when_it_is_not_a_dissertation(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        s = student(dispatcher, w)
+        await agree(s)
+        await choose(s)
+        await s.send_file("ariza.docx")
+        good, w.engine.result = w.engine.result, EngineResult(error="not_a_thesis")
+        await w.processor.process(w.queue.ids[0])
+        notifier = ProgressNotifier(s.bot, w.services(ADMIN))
+        await notifier.tick()
+        question = s.telegram.sent[-1]
+        assert uz("error.not_a_thesis") in text_of(question)
+        assert uz("bot.failed_not_a_thesis") in text_of(question)
+        assert list(buttons(question)) == [uz("button.other_file"), uz("button.check_anyway")]
+
+        await s.press(buttons(question)[uz("button.check_anyway")])
+        w.engine.result = good
+        await w.processor.process(w.queue.ids[1])
+        await notifier.tick()
+        assert isinstance(s.telegram.sent[-1], SendDocument)
+
+
+async def test_student_says_that_the_result_is_wrong(database, dispatcher):
+    async with world(database) as w:
+        s = student(dispatcher, w)
+        await agree(s)
+        await w.new_order(telegram_id=7)
+        await ProgressNotifier(s.bot, w.services(ADMIN)).tick()
+        press = buttons(s.telegram.sent[-1])[uz("button.complain")]
+
+        stranger = student(dispatcher, w, user_id=8)
+        await agree(stranger)
+        assert await stranger.press(press) == []
+
+        [ask] = await s.press(press)
+        assert text_of(ask) == uz("bot.ask_complaint")
+        [again] = await s.send_file("rasm.docx")
+        assert text_of(again) == uz("bot.ask_complaint")
+        [thanks] = await s.write("15-bet: jadval raqami to'g'ri")
+        assert text_of(thanks) == uz("bot.complaint_sent")
+        [known] = await s.press(buttons(ask)[uz("button.no_comment")])
+        assert text_of(known) == uz("bot.complaint_known")
+
+        await NoticeNotifier(s.bot, w.notices, ADMIN).tick()
+        notice = s.telegram.sent[-1]
+        assert notice.chat_id == ADMIN and "№1" in notice.text
+        assert "15-bet" not in notice.text  # It is only in the panel.
+
+
+async def test_commands(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template("Test universiteti")
+        s = student(dispatcher, w)
+        await agree(s)
+        [help_] = await s.write("/help")
+        assert "20 MB" in text_of(help_)
+        await choose(s)
+        [cancelled] = await s.write("/cancel")
+        assert text_of(cancelled) == uz("bot.cancelled")
+        await s.send_file("ish.docx")
+        assert w.queue.ids == []
 
 
 async def test_university_without_template(database, dispatcher):
@@ -465,7 +564,8 @@ async def test_buying_a_fixed_file(database, dispatcher):
         await w.processor.process(w.queue.ids[0])
         await ProgressNotifier(s.bot, services).tick()
         report = s.telegram.sent[-1]
-        assert list(buttons(report)) == ["Ha", "Yo'q", uz("button.buy", price="49 000")]
+        buy = uz("button.buy", price="49 000")
+        assert list(buttons(report)) == ["Ha", "Yo'q", buy, uz("button.complain")]
         [thanks] = await s.press(buttons(report)["Ha"])
         assert text_of(thanks) == uz("bot.thanks")
 
@@ -496,7 +596,7 @@ async def test_buying_a_fixed_file(database, dispatcher):
         [wrong] = await s.send_file("ish.pdf")
         assert text_of(wrong) == uz("bot.file_pdf")
         [accepted] = await s.send_file("ish2.docx")
-        assert text_of(accepted) == uz("bot.fix_queued")
+        assert text_of(accepted) == uz("bot.status_loading")
         await w.fixer.process(w.queue.fixes[1])
         await notifier.tick()
         assert isinstance(s.telegram.sent[-1], SendMediaGroup)

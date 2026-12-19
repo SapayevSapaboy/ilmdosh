@@ -111,7 +111,8 @@ async def receive_new_version(
         await state.clear()
         await message.answer(t(f"bot.upload_{exc.code}"))
         return
-    progress = await message.answer(t("bot.fix_queued"))
+    # Accepted only after it has been saved, as in the free check.
+    progress = await message.answer(t("bot.status_loading"))
     try:
         data = await download(bot, message.document)
         await services.fixes.submit(order_id, user.id, progress.message_id, data)

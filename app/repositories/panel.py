@@ -12,6 +12,7 @@ from app.models import (
     AICall,
     AuditLog,
     Check,
+    Complaint,
     DailyChecks,
     Document,
     FileAccess,
@@ -225,8 +226,16 @@ class PanelRepository:
     async def audit(self, page: int) -> list[AuditLog]:
         return await self._all(_page(select(AuditLog).order_by(AuditLog.id.desc()), page))
 
-    async def todo(self, codes: Collection[str], since: datetime) -> tuple[int, int, int, int]:
-        """New requests, refunds and reviews that wait, errors since the moment."""
+    async def complaint_rows(self, document_id: int | None = None) -> list[tuple[Complaint, int]]:
+        """With the number of the work, the newest first."""
+        query = select(Complaint, Check.document_id).join(Check, Check.id == Complaint.check_id)
+        if document_id is not None:
+            query = query.where(Check.document_id == document_id)
+        found = await self._session.execute(query.order_by(Complaint.id.desc()).limit(100))
+        return [tuple(row) for row in found]
+
+    async def todo(self, codes: Collection[str], since: datetime) -> tuple[int, int, int, int, int]:
+        """New requests, refunds and reviews that wait, errors since the moment, complaints."""
 
         def count(model, *conditions):
             return select(func.count()).select_from(model).where(*conditions).scalar_subquery()
@@ -238,6 +247,7 @@ class PanelRepository:
             count(Payment, Payment.status == PaymentStatus.REFUND_PENDING),
             count(Fix, Fix.status == FixStatus.REVIEW),
             checks + fixes,
+            count(Complaint),
         )
         return tuple((await self._session.execute(query)).one())
 

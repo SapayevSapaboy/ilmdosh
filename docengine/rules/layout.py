@@ -11,6 +11,8 @@ from docengine.rules.base import TEXT_ZONES, Context, differs, show
 from docengine.structure import MONOSPACE, SYMBOL_FONTS, Heading, Role, normalize, starts_page
 from docengine.template import Heading as HeadingFormat
 
+# Letters of both alphabets that look the same, as in "I BOB" typed with a Cyrillic "В".
+_SAME_LETTERS = str.maketrans("бвоісх", "bboicx")
 PAGE_SIZES_MM = {"A4": (210, 297)}
 MARGIN_TOLERANCE_MM = 1
 SIZE_TOLERANCE_MM = 2
@@ -154,9 +156,14 @@ class HeadingRule:
                 continue
             expected = levels[heading.level]
             yield from _font(paragraph, "heading", expected.font, expected.size_pt)
+            yield from other_font(
+                context, heading.index, "heading", expected.font, expected.size_pt
+            )
             # "ATAMALAR" between numbered chapters is a title of its own kind.
             if not heading.is_summary and (heading.level > 1 or heading.index in chapters):
                 yield from self._format(context, heading, paragraph, expected)
+        for start in context.structure.sections:
+            yield from other_font(context, start.index, "heading")
         yield from self._sequence(context)
 
     @staticmethod
@@ -170,10 +177,14 @@ class HeadingRule:
             yield _fixable("heading", "heading.not_uppercase", paragraph, {"level": heading.level})
         for side in ("before", "after"):
             wanted = getattr(expected, f"space_{side}_pt")
-            actual = getattr(paragraph.format, f"{side}_pt")
+            line = paragraph
+            if side == "after" and heading.title_lines:
+                # The space after a title typed on several lines is under the last of them.
+                line = context.document.blocks[heading.title_lines[-1]]
+            actual = getattr(line.format, f"{side}_pt")
             if differs(actual, wanted, POINT_TOLERANCE):
                 params = {"level": heading.level, "expected": show(wanted), "actual": show(actual)}
-                yield _fixable("heading", f"heading.space_{side}", paragraph, params)
+                yield _fixable("heading", f"heading.space_{side}", line, params)
         if expected.new_page and not begins_page(context, heading.index):
             yield _fixable("heading", "heading.new_page", paragraph, {"level": heading.level})
         if expected.numbering and heading.numbers:
@@ -230,6 +241,28 @@ def begins_page(context: Context, index: int) -> bool:
     return page is not None and previous_page is not None and page > previous_page
 
 
+def other_font(
+    context: Context,
+    index: int,
+    kind: str,
+    font: str | None = None,
+    size_pt: float | None = None,
+) -> Iterator[Finding]:
+    """A hint for a place whose font the template does not name: it differs from the text.
+
+    The requirement is silent here, so the program neither calls it a mistake nor changes it.
+    """
+    paragraph, body = context.document.blocks[index], context.config.body
+    if not isinstance(paragraph, Paragraph):
+        return
+    missing = (None if font else body.font, None if size_pt else body.size_pt)
+    for finding in _font(paragraph, kind, *missing):
+        problem = finding.message_key.rpartition(".")[2]
+        yield Finding(
+            kind, f"{kind}.other_{problem}", Severity.UNCERTAIN, index, params=finding.params
+        )
+
+
 def _font(
     paragraph: Paragraph, kind: str, font: str | None, size_pt: float | None
 ) -> Iterator[Finding]:
@@ -266,5 +299,6 @@ def _bare(text: str) -> str:
     return (
         "".join(c for c in normalize(text) if c.isalnum() or c == ".")
         .strip(".")
+        .translate(_SAME_LETTERS)
         .replace(".bob", "bob")
     )

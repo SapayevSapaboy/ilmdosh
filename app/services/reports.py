@@ -1,5 +1,6 @@
 """Turns check results into texts in the language of the user."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -50,7 +51,9 @@ def describe_place(location: Location, lang: str, with_excerpt: bool = True) -> 
     return place
 
 
-def build_content(result: CheckResult, source: TemplateSource, lang: str) -> ReportContent:
+def build_content(
+    result: CheckResult, source: TemplateSource, lang: str, unchecked: Sequence[str] = ()
+) -> ReportContent:
     def text(key: str) -> str:
         return translate(f"report.{key}", lang)
 
@@ -63,6 +66,9 @@ def build_content(result: CheckResult, source: TemplateSource, lang: str) -> Rep
     notes.append(text("note_pages") if result.page_count else text("note_no_pages"))
     if any(issue.severity == Severity.UNCERTAIN for issue in issues):
         notes.append(text("note_uncertain"))
+    if unchecked:
+        items = "; ".join(translate(f"unchecked.{name}", lang) for name in unchecked)
+        notes.append(text("note_unchecked").format(items=items))
 
     return ReportContent(
         title=text("title"),

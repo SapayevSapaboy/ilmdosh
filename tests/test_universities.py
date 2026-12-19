@@ -10,6 +10,11 @@ NAMES = [
     "Mirzo Ulug‘bek nomidagi O‘zbekiston Milliy universiteti",
     "Samarqand davlat chet tillar instituti",
     "Qarshi davlat universiteti",
+    "Muhammad al-Xorazmiy nomidagi Toshkent axborot texnologiyalari universiteti",
+    "Sharof Rashidov nomidagi Samarqand davlat universiteti",
+    "Farg‘ona davlat universiteti",
+    "Alisher Navoiy nomidagi Toshkent davlat o‘zbek tili va adabiyoti universiteti",
+    "Chirchiq davlat pedagogika universiteti",
 ]
 UNIVERSITIES = [Named(i, name) for i, name in enumerate(NAMES, 1)]
 
@@ -35,6 +40,20 @@ UNIVERSITIES = [Named(i, name) for i, name in enumerate(NAMES, 1)]
         ("ozbekiston milliy", 5),
         ("samarkand chet tillar", 6),
         ("карши", 7),
+        ("TATU", 8),
+        ("ТАТУ", 8),
+        ("O'zMU", 5),
+        ("ЎзМУ", 5),
+        ("SamDU", 9),
+        ("СамДУ", 9),
+        ("BuxDU", 2),
+        ("FarDU", 10),
+        ("TDIU", 4),
+        ("SamDChTI", 6),
+        ("ToshDO'TAU", 11),
+        ("ChDPU", 12),
+        ("QarDU", 7),
+        ("SamDU universiteti", 9),
     ],
 )
 def test_search_finds_the_university_first(query, expected):
@@ -42,6 +61,8 @@ def test_search_finds_the_university_first(query, expected):
     assert found and found[0].id == expected
 
 
-@pytest.mark.parametrize("query", ["", "a", "!!!", "Garvard", "qwerty asdf", "Nukus davlat"])
+@pytest.mark.parametrize(
+    "query", ["", "a", "!!!", "Garvard", "qwerty asdf", "Nukus davlat", "AQShU", "tat"]
+)
 def test_search_finds_nothing_for_other_names(query):
     assert search(query, UNIVERSITIES) == []

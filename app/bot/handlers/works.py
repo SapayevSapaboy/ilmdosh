@@ -52,7 +52,8 @@ async def send_report(
         return
     await callback.answer()
     report = BufferedInputFile(await services.checks.report(view), t("bot.report_file"))
-    await callback.message.answer_document(report)
+    markup = keyboards.complaint(view.id, t.lang)
+    await callback.message.answer_document(report, reply_markup=markup)
 
 
 @router.callback_query(WorkButton.filter(F.action == "ask"))
@@ -130,7 +131,7 @@ async def receive_answer(
         caption, markup = t("bot.thanks"), keyboards.buy(view.id, t.lang, price)
     elif question == "useful":
         caption = t("bot.ask_would_buy", price=money(price))
-        markup = keyboards.question("would_buy", callback_data.check_id, t.lang)
+        markup = keyboards.would_buy(callback_data.check_id, t.lang)
     else:
         caption, markup = t("bot.thanks"), None
     if isinstance(callback.message, Message):

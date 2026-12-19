@@ -19,13 +19,13 @@ async def hanging() -> None:
     await asyncio.sleep(60)
 
 
-async def request_health(**probes) -> httpx.Response:
+async def request_health(path: str = "/health", **probes) -> httpx.Response:
     app = FastAPI()
     app.include_router(router)
     app.state.health_service = HealthService(probes, timeout=0.05)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        return await client.get("/health")
+        return await client.get(path)
 
 
 async def test_all_healthy():
@@ -35,6 +35,13 @@ async def test_all_healthy():
         "status": "ok",
         "checks": {"database": "ok", "redis": "ok", "storage": "ok"},
     }
+
+
+async def test_docker_does_not_stop_the_api_because_of_the_worker():
+    probes = {"database": passing, "redis": passing, "storage": passing, "worker": failing}
+    assert (await request_health(**probes)).json()["checks"]["worker"] == "error"
+    own = await request_health("/health/api", **probes)
+    assert own.status_code == 200 and "worker" not in own.json()["checks"]
 
 
 async def test_failed_and_hanging_probes_are_reported(caplog):

@@ -40,13 +40,14 @@ class Check(CreatedAtMixin, Base):
     error_detail: Mapped[str | None] = mapped_column(String(200))
     page_count: Mapped[int | None]
     report_key: Mapped[str | None] = mapped_column(String(300))
+    # The student says that this is a dissertation, although it does not look like one.
+    confirmed: Mapped[bool] = mapped_column(server_default=false())
     # An old DOC file was converted before the check.
     converted: Mapped[bool] = mapped_column(server_default=false())
-    # The Telegram message that shows the progress, and the status it shows now.
+    # The Telegram message that shows the progress.
     message_id: Mapped[int | None] = mapped_column(BigInteger)
-    shown_status: Mapped[str] = mapped_column(
-        String(16), server_default=CheckStatus.QUEUED.value, index=True
-    )
+    # The status that the progress message shows now, "" before the first one.
+    shown_status: Mapped[str] = mapped_column(String(16), server_default="", index=True)
 
 
 class Issue(Base):

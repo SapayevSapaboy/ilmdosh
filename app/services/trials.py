@@ -142,7 +142,9 @@ class TrialProcessor:
             service = TemplateService(repository, self._use_drafts)
             resolved = await service.resolve_chosen(template_id)
             source = await source_of(resolved.template, repository)
-        return EngineJob(await self._storage.get(key), resolved.config, source, DEFAULT_LANG)
+        data = await self._storage.get(key)
+        # The sample may be a few pages that show one requirement.
+        return EngineJob(data, resolved.config, source, DEFAULT_LANG, confirmed=True)
 
     async def recover(self) -> None:
         async with self._sessions() as session:

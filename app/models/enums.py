@@ -53,6 +53,7 @@ class NoticeKind(StrEnum):
     ADMIN_REFUND = "admin_refund"
     ADMIN_REVIEW = "admin_review"
     ADMIN_REFUNDED = "admin_refunded"
+    ADMIN_COMPLAINT = "admin_complaint"
     STUDENT_REFUND = "student_refund"
     STUDENT_REFUNDED = "student_refunded"
     REQUEST_DONE = "request_done"

@@ -38,7 +38,7 @@ Fayl nomi: `<otm>.<til>.yaml`, til: `uz-latn`, `uz-cyrl`, `ru`, `kaa` yoki `en`.
 `USE_DRAFT_TEMPLATES=true` bo'lsa, OTM shabloni tasdiqlanmaguncha qoralamasi ishlatiladi va talabaga natija dastlabki ekani aytiladi.
 `templates/umumiy.*.yaml` barcha OTMlar uchun umumiy talab. OTMning o'z shabloni bo'lmasa, shu ishlatiladi. Bo'lsa, undagi bo'sh maydonlar umumiy talabdan olinadi.
 
-`ADMIN_TELEGRAM_ID` ga o'z raqamli ID'ingizni yozsangiz, yangi OTM so'rovlari botdan sizga keladi. `.env` o'zgargach: `docker compose up -d --wait`.
+`ADMIN_TELEGRAM_ID` ga o'z raqamli ID'ingizni yozsangiz, yangi OTM so'rovlari, natijadan shikoyatlar va tizimdagi nosozlik xabarlari botdan sizga keladi. `.env` o'zgargach: `docker compose up -d --wait`.
 
 ## Boshqaruv paneli
 
@@ -97,7 +97,7 @@ Kutilayotgan qaytarishlar panelda: "Buyurtmalar", holat "qaytarish kutayotgan to
 
 ## Reja yordamchisi
 
-`.env` dagi `AI_API_KEY` bo'sh bo'lsa, bo'lim o'chiq turadi. Kalit https://platform.claude.com da olinadi. Provayder, model, narx va kunlik limit `ai.yaml` da. O'zgartirgach: `docker compose up -d --build --wait`.
+`.env` dagi `AI_API_KEY` bo'sh bo'lsa, bo'lim o'chiq turadi. Kalit `ai.yaml` da tanlangan provayderdan olinadi: Gemini uchun https://aistudio.google.com, Claude uchun https://platform.claude.com. Provayder, model, narx va kunlik limit `ai.yaml` da. O'zgartirgach: `docker compose up -d --build --wait`.
 
 | `.env` qiymati | Nima uchun |
 |---|---|

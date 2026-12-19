@@ -130,10 +130,12 @@ async def test_openai_shape_and_failures():
 
 
 def test_provider_is_chosen_in_the_settings():
-    settings = load_ai_settings()
+    data = load_ai_settings().model_dump() | {"provider": "anthropic"}
+    settings = AISettings.model_validate(data)
     assert build_provider(settings, None) is None
     assert isinstance(build_provider(settings, "key"), AnthropicProvider)
-    data = settings.model_dump() | {"provider": "openai"}
+    data["provider"] = "openai"
+    data["providers"]["openai"]["model"] = None
     with pytest.raises(ValueError, match="needs a model"):
         AISettings.model_validate(data)
     data["providers"]["openai"]["model"] = "some-model"
@@ -142,7 +144,7 @@ def test_provider_is_chosen_in_the_settings():
 
 
 def test_cost():
-    current = load_ai_settings().current
+    current = load_ai_settings().providers["anthropic"]
     assert current.cost(1_000_000, 100_000) == current.input_usd + current.output_usd / 10
     assert current.model_copy(update={"input_usd": None}).cost(1, 1) is None
 

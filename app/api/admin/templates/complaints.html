@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Natijadan shikoyatlar{% endblock %}
+{% block content %}
+<a class="back" href="/admin">← Bosh sahifa</a>
+<h1>Natijadan shikoyatlar</h1>
+<p>Talabalar xato deb bilgan natijalar, eng yangisi birinchi. Ish o'chirilganda shikoyat ham o'chadi.</p>
+{% if rows %}
+<div class="table"><table>
+  <thead><tr><th>Ish</th><th>Sana</th><th>Talaba izohi</th></tr></thead>
+  <tbody>{% for complaint, work in rows %}
+    <tr><td><a href="/admin/documents/{{ work }}">№{{ work }}</a></td><td>{{ complaint.created_at|time }}</td><td>{{ complaint.comment or "—" }}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% else %}<p>Shikoyat yo'q.</p>{% endif %}
+{% endblock %}

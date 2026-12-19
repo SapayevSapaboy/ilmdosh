@@ -225,6 +225,8 @@ class _Reader:
                 paragraph.in_toc = paragraph.in_toc or self._in_toc()
             elif _has_figure(child):
                 paragraph.has_figure = True
+            elif _is_equation(child):
+                paragraph.has_math = True
         return text
 
     def _in_toc(self) -> bool:
@@ -320,11 +322,22 @@ def _has_figure(element: etree._Element) -> bool:
         W + "tbl",
     ):
         return False
-    if next(element.iter(PICTURE, IMAGE_DATA), None) is not None:
-        return True
+    for picture in element.iter(PICTURE, IMAGE_DATA):
+        holder = next(picture.iterancestors(W + "object"), None)
+        if holder is None or not _is_equation(holder):
+            return True
     return any(
         data.get("uri", "").rsplit("/", 1)[-1] in ("chart", "diagram", "wordprocessingGroup")
         for data in element.iter(A + "graphicData")
+    )
+
+
+def _is_equation(element: etree._Element) -> bool:
+    """A formula of MathType or of the old Equation Editor, which is stored with its picture."""
+    return element.tag == W + "object" and any(
+        (child.get("ProgID") or "").startswith("Equation")
+        for child in element.iter()
+        if isinstance(child.tag, str) and child.tag.endswith("}OLEObject")
     )
 
 
