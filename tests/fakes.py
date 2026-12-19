@@ -25,6 +25,7 @@ from app.config import load_settings
 from app.db import create_engine, create_sessions
 from app.repositories.limits import LimitRepository
 from app.repositories.templates import TemplateRepository
+from app.services.access import AccessService
 from app.services.catalog import CatalogService
 from app.services.checks import CheckService
 from app.services.fixes import FixService
@@ -76,12 +77,16 @@ class FakeQueue:
     def __init__(self) -> None:
         self.ids: list[int] = []
         self.fixes: list[int] = []
+        self.trials: list[int] = []
 
     async def enqueue(self, check_id: int) -> None:
         self.ids.append(check_id)
 
     async def enqueue_fix(self, fix_id: int) -> None:
         self.fixes.append(fix_id)
+
+    async def enqueue_trial(self, trial_id: int) -> None:
+        self.trials.append(trial_id)
 
 
 def issue(number: int = 1, **changes) -> Issue:
@@ -121,7 +126,7 @@ class World:
     """Real database and Redis, everything else is replaced."""
 
     def __init__(self, sessions, redis) -> None:
-        self.sessions = sessions
+        self.sessions, self.redis = sessions, redis
         self.storage, self.queue, self.engine = FakeStorage(), FakeQueue(), FakeEngine()
         self.clock = Clock()
         self.limit = DailyLimit(LimitRepository(redis), self.clock)
@@ -134,6 +139,7 @@ class World:
         self.payments = PaymentService(sessions, self.queue, self.tariffs)
         self.fixes = FixService(sessions, self.storage, self.queue, self.checks)
         self.notices = NoticeService(sessions)
+        self.access = AccessService(sessions, self.storage)
         self.fix_engine = FakeEngine()
         self.fix_engine.result = FIXED
         self.fixer = FixProcessor(sessions, self.storage, self.queue, self.fix_engine, True)
@@ -151,6 +157,7 @@ class World:
             self.fixes,
             self.payments,
             admin_id,
+            access=self.access,
             **options,
         )
 

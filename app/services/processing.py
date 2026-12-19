@@ -16,7 +16,7 @@ from app.repositories.templates import TemplateRepository
 from app.repositories.users import UserRepository
 from app.services.catalog import source_of
 from app.services.checks import to_row
-from app.services.limits import DailyLimit, utc_now
+from app.services.limits import DailyLimit, today, utc_now
 from app.services.reports import TemplateSource
 from app.services.templates import TemplateService
 from app.storage import Storage
@@ -49,6 +49,8 @@ class EngineResult:
     """Either an error code, or the issues and the report."""
 
     error: str | None = None
+    # For the administrator: where the program has failed. Never holds words of the file.
+    detail: str | None = None
     issues: list[Issue] = field(default_factory=list)
     page_count: int | None = None
     converted: bool = False
@@ -110,6 +112,7 @@ class CheckProcessor:
                 return
             check, document = row
             check.status, check.started_at = CheckStatus.RUNNING, utc_now()
+        detail = None
         try:
             async with asyncio.timeout(self._timeout):
                 result = await self._engine(
@@ -118,13 +121,13 @@ class CheckProcessor:
             if result.error is None:
                 await self._finish(check_id, document.file_key, result)
                 return
-            error = result.error
+            error, detail = result.error, result.detail
         except TimeoutError:
             error = "timeout"
         except Exception as exc:
             log_failure(logger, f"Check {check_id}", exc)
-            error = "internal"
-        await self.fail(check_id, error)
+            error, detail = "internal", type(exc).__name__
+        await self.fail(check_id, error, detail)
 
     async def _finish(self, check_id: int, file_key: str, result: EngineResult) -> None:
         report_key = f"{file_key.rsplit('/', 1)[0]}/report.pdf"
@@ -141,17 +144,20 @@ class CheckProcessor:
                 check.page_count, check.converted = result.page_count, result.converted
                 check.report_key = report_key
                 check.status, check.finished_at = CheckStatus.DONE, utc_now()
+                await repository.count(today(), row[1].template_id, done=1)
         if not wanted:
             await self._storage.delete(report_key)
 
-    async def fail(self, check_id: int, error: str) -> None:
+    async def fail(self, check_id: int, error: str, detail: str | None = None) -> None:
         async with self._sessions.begin() as session:
-            row = await CheckRepository(session).locked(check_id)
+            repository = CheckRepository(session)
+            row = await repository.locked(check_id)
             if row is None or row[0].status not in ACTIVE:
                 return
             check, document = row
-            check.status, check.error = CheckStatus.FAILED, error
+            check.status, check.error, check.error_detail = CheckStatus.FAILED, error, detail
             check.finished_at = utc_now()
+            await repository.count(today(), document.template_id, failed=1)
         # A check without a result is not counted.
         await self._limit.give_back(document.user_id, document.file_key)
 

@@ -81,6 +81,13 @@ class AdminButton(CallbackData, prefix="admin"):
     id: int
 
 
+class AccessButton(CallbackData, prefix="access"):
+    """The student answers whether the administrator may open the work."""
+
+    allow: bool
+    id: int
+
+
 class NewPlanButton(CallbackData, prefix="newplan"):
     pass
 
@@ -286,7 +293,22 @@ def notice(view: NoticeView, lang: str) -> InlineKeyboardMarkup | None:
         return refund(view.payment_id, lang)
     if view.kind == NoticeKind.ADMIN_REVIEW:
         return _admin("allow", "reject", item_id=view.fix_id, lang=lang)
+    if view.kind == NoticeKind.REQUEST_DONE:
+        return _column(_button(translate("button.check", lang), MenuButton(action="check")))
+    if view.kind == NoticeKind.FILE_ACCESS:
+        return _row(
+            _access_button("access_allow", True, view.access_id, lang),
+            _access_button("access_deny", False, view.access_id, lang),
+        )
     return None
+
+
+def _access_button(name: str, allow: bool, access_id: int, lang: str) -> InlineKeyboardButton:
+    return _button(translate(f"button.{name}", lang), AccessButton(allow=allow, id=access_id))
+
+
+def revoke_access(access_id: int, lang: str) -> InlineKeyboardMarkup:
+    return _column(_access_button("access_revoke", False, access_id, lang))
 
 
 def works(views: list[CheckView], fixable: set[int], lang: str) -> InlineKeyboardMarkup | None:

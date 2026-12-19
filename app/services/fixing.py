@@ -62,6 +62,7 @@ class FixProcessor:
             fix.result_key = f"{folder}/fixed-{fix_id}.docx"
             fix.changes_key = f"{folder}/changes-{fix_id}.docx"
             keys = fix.result_key, fix.changes_key
+        detail = None
         try:
             async with asyncio.timeout(self._timeout):
                 job = await load_job(
@@ -73,7 +74,7 @@ class FixProcessor:
                     fingerprint=fingerprint,
                 )
                 result = await self._engine(job)
-            error = result.error
+            error, detail = result.error, result.detail
             if error is None and fix.is_first and not result.fixed_count:
                 error = "nothing_fixed"
             if error is None:
@@ -83,8 +84,8 @@ class FixProcessor:
             error = "timeout"
         except Exception as exc:
             log_failure(logger, f"Fix {fix_id}", exc)
-            error = "internal"
-        await self.fail(fix_id, error)
+            error, detail = "internal", type(exc).__name__
+        await self.fail(fix_id, error, detail)
 
     async def _finish(self, fix_id: int, keys: tuple[str, str], result: EngineResult) -> None:
         for key, data in zip(keys, (result.fixed, result.changes), strict=True):
@@ -110,7 +111,7 @@ class FixProcessor:
         if not wanted:
             await self._storage.delete(*keys)
 
-    async def fail(self, fix_id: int, error: str) -> None:
+    async def fail(self, fix_id: int, error: str, detail: str | None = None) -> None:
         async with self._sessions.begin() as session:
             repository, fix, order = await locked_fix(session, fix_id)
             if fix is None or fix.status not in WORKING:
@@ -120,6 +121,7 @@ class FixProcessor:
                 fix.status = FixStatus.QUEUED
                 return
             fix.status, fix.error, fix.finished_at = FixStatus.FAILED, error, utc_now()
+            fix.error_detail = detail
             if not fix.is_first:
                 order.attempts_left += 1
                 return

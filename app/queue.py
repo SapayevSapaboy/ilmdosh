@@ -8,12 +8,15 @@ from app.config import Settings
 
 CHECK_JOB = "run_check"
 FIX_JOB = "run_fix"
+TRIAL_JOB = "run_trial"
 
 
 class WorkQueue(Protocol):
     async def enqueue(self, check_id: int) -> None: ...
 
     async def enqueue_fix(self, fix_id: int) -> None: ...
+
+    async def enqueue_trial(self, trial_id: int) -> None: ...
 
 
 class ArqWorkQueue:
@@ -26,6 +29,9 @@ class ArqWorkQueue:
 
     async def enqueue_fix(self, fix_id: int) -> None:
         await self._redis.enqueue_job(FIX_JOB, fix_id, _job_id=f"fix-{fix_id}")
+
+    async def enqueue_trial(self, trial_id: int) -> None:
+        await self._redis.enqueue_job(TRIAL_JOB, trial_id, _job_id=f"trial-{trial_id}")
 
 
 def redis_settings(settings: Settings) -> RedisSettings:

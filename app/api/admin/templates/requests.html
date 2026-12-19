@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}So'rovlar{% endblock %}
+{% block content %}
+<h1>Yangi OTM so'rovlari</h1>
+<nav class="tabs" aria-label="Holat">{% for item in filters %}<a href="?status={{ item }}"{% if item == chosen %} aria-current="page"{% endif %}>{{ t("request_filter." ~ item) }}</a>{% endfor %}</nav>
+{% if rows %}
+<div class="table"><table>
+  <thead><tr><th>№</th><th>Talaba yozgan nom</th><th>Hujjat</th><th>Sana</th><th>Holat</th></tr></thead>
+  <tbody>{% for row in rows %}
+    <tr><td>{{ row.id }}</td><td><a href="/admin/requests/{{ row.id }}">{{ row.university_name }}</a></td><td>{{ "bor" if row.file_key else "yo'q" }}</td>
+    <td>{{ row.created_at|time }}</td><td>{{ m.tag("request_status", row.status) }}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% else %}<p>So'rov yo'q.</p>{% endif %}
+{{ m.pages(page, more, "status=" ~ chosen) }}
+{% endblock %}

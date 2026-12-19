@@ -1,0 +1,8 @@
+{% import "_macros.html" as m %}
+<div class="action"{% if trial.status in ("queued", "running") %} hx-get="/admin/trials/{{ trial.id }}" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %} aria-live="polite">
+  <p>Sinov №{{ trial.id }} {{ m.tag("check_status", trial.status) }}</p>
+  {% if trial.status == "done" %}
+  <p>Kamchiliklar: {{ trial.issues_count }} ta. Betlar: {{ trial.page_count if trial.page_count is not none else "aniqlanmadi" }}.</p>
+  <p><a href="/admin/trials/{{ trial.id }}/report">PDF hisobotni yuklab olish</a></p>
+  {% elif trial.status == "failed" %}<p class="problem">{{ error_text(trial.error) }}</p>{% endif %}
+</div>

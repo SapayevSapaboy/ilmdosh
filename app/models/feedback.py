@@ -1,7 +1,10 @@
+from datetime import datetime
+
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin
+from app.models.enums import RequestStatus, enum_column
 
 
 class Feedback(CreatedAtMixin, Base):
@@ -29,3 +32,9 @@ class TemplateRequest(CreatedAtMixin, Base):
     university_name: Mapped[str] = mapped_column(String(300))
     # NULL when the student has no document.
     file_key: Mapped[str | None] = mapped_column(String(300))
+    status: Mapped[RequestStatus] = mapped_column(
+        enum_column(RequestStatus, "status"), server_default=RequestStatus.NEW.value
+    )
+    # The university that was added for this request.
+    university_id: Mapped[int | None] = mapped_column(ForeignKey("universities.id"))
+    closed_at: Mapped[datetime | None]

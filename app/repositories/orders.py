@@ -1,10 +1,10 @@
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AuditLog, Document, Fix, Notice, Order, Payment, User
-from app.models.enums import FixStatus, OrderStatus, PaymentStatus
+from app.models.enums import FixStatus, NoticeKind, OrderStatus, PaymentStatus
 
 WORKING = (FixStatus.QUEUED, FixStatus.RUNNING)
 ACTIVE_FIX = (*WORKING, FixStatus.REVIEW)
@@ -123,6 +123,12 @@ class OrderRepository:
     async def unsent_notices(self, kinds: list[str], limit: int) -> list[int]:
         query = select(Notice.id).where(Notice.sent_at.is_(None), Notice.kind.in_(kinds))
         return list(await self._session.scalars(query.order_by(Notice.id).limit(limit)))
+
+    async def drop_unsent(self, kind: NoticeKind, payment_id: int) -> None:
+        query = delete(Notice).where(
+            Notice.kind == kind, Notice.payment_id == payment_id, Notice.sent_at.is_(None)
+        )
+        await self._session.execute(query)
 
     async def notice(self, notice_id: int) -> Notice | None:
         return await self._session.get(Notice, notice_id)

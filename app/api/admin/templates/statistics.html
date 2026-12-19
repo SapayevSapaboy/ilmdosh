@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Statistika{% endblock %}
+{% macro cells(n, cost=True) %}
+<td class="number">{{ n.done }}</td><td class="number">{{ n.failed }}</td><td class="number">{{ n.orders }}</td>
+<td class="number">{{ "%.1f%%"|format(n.conversion) if n.conversion is not none else "—" }}</td>
+<td class="number">{{ n.revenue|int|money }}</td><td class="number">{{ n.refunds|int|money }}</td>
+{% if cost %}<td class="number">{{ "%.2f"|format(n.ai_cost) }}</td>{% endif %}
+{% endmacro %}
+{% macro heads(cost=True) %}
+<th class="number">Tekshirildi</th><th class="number">Bajarilmadi</th><th class="number">To'langan buyurtma</th><th class="number">To'lovga o'tish</th><th class="number">Tushum, so'm</th><th class="number">Qaytarildi, so'm</th>{% if cost %}<th class="number">AI, $</th>{% endif %}
+{% endmacro %}
+{% block content %}
+<h1>Statistika</h1>
+{% if test_mode %}<p class="note wait">To'lovlar sinov rejimida: tushum haqiqiy pul emas.</p>{% endif %}
+<nav class="tabs" aria-label="Davr">{% for item in periods %}<a href="?days={{ item }}"{% if item == days %} aria-current="page"{% endif %}>{{ item }} kun</a>{% endfor %}</nav>
+<p class="muted">To'lovga o'tish: shu davrdagi to'langan buyurtmalar, muvaffaqiyatli tekshiruvlarga nisbatan. Kunlar Toshkent vaqti bilan.</p>
+<h2>OTMlar bo'yicha</h2>
+{% if data.universities %}
+<div class="table"><table>
+  <thead><tr><th>OTM</th>{{ heads(False) }}</tr></thead>
+  <tbody>{% for name, numbers in data.universities %}<tr><td>{{ name or "Umumiy talab" }}</td>{{ cells(numbers, False) }}</tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p>Bu davrda tekshiruv bo'lmagan.</p>{% endif %}
+<h2>Kunlar bo'yicha</h2>
+<div class="table"><table>
+  <thead><tr><th>Kun</th>{{ heads() }}</tr></thead>
+  <tfoot><tr><td>Jami</td>{{ cells(data.total) }}</tr></tfoot>
+  <tbody>{% for day, numbers in data.days %}<tr><td>{{ day|day }}</td>{{ cells(numbers) }}</tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

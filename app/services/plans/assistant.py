@@ -5,7 +5,6 @@ import json
 import logging
 import re
 from collections.abc import Callable
-from datetime import datetime, time
 from typing import Any, Protocol
 
 from pydantic import ValidationError
@@ -16,7 +15,7 @@ from app.models import AICall
 from app.models.enums import AICallStatus
 from app.repositories.plans import PlanRepository
 from app.services.ai import AIError, AIProvider
-from app.services.limits import TASHKENT, utc_now
+from app.services.limits import day_start, today
 from app.services.plans import guard, prompts
 from app.services.plans.answers import Answer, Guide, QuestionList, Review, VariantList
 from app.services.plans.outline import Outline, paragraph_numbers
@@ -59,11 +58,13 @@ class DatabaseCallLog:
         self._settings = settings
 
     async def start(self, user_id: int, step: str, provider: AIProvider) -> int:
-        today = datetime.combine(utc_now().astimezone(TASHKENT).date(), time(), TASHKENT)
         async with self._sessions.begin() as session:
             repository = PlanRepository(session)
             await repository.lock_user(user_id)
-            if await repository.calls_since(user_id, today) >= self._settings.daily_requests:
+            if (
+                await repository.calls_since(user_id, day_start(today()))
+                >= self._settings.daily_requests
+            ):
                 raise AssistantRefused("limit")
             call = AICall(
                 user_id=user_id,

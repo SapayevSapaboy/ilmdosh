@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% set university = row.university %}
+{% block title %}{{ university.name if university else "Umumiy talab" }}{% endblock %}
+{% block content %}
+<a class="back" href="/admin/templates">← Shablonlar</a>
+<h1>{{ university.name if university else "Umumiy talab" }}</h1>
+{% if not university %}<p>OTM shabloni yo'q talabalar shu talab bilan tekshiriladi. OTM shablonida bo'sh qolgan qiymatlar ham shundan olinadi.</p>{% endif %}
+<div class="table"><table>
+  <thead><tr><th>Fakultet va til</th><th>Versiya</th><th>Holat</th><th>Manba sanasi</th></tr></thead>
+  <tbody>
+  {% for template in row.templates %}
+    <tr><td><a href="/admin/templates/{{ template.id }}">{{ m.template_name(template) }}</a></td><td>{{ template.version }}</td>
+    <td>{{ m.tag("template_status", template.status) }}</td><td>{{ template.source_date|day }}</td></tr>
+  {% else %}<tr><td colspan="4">Shablon hali yo'q.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<p><a class="button plain" href="/admin/templates/new?university={{ row.id }}">{% if university %}Boshqa til yoki fakultet qo'shish{% else %}Boshqa til qo'shish{% endif %}</a></p>
+{% if university and user.is_admin %}
+<h2>OTM ma'lumotlari</h2>
+<form method="post" action="/admin/universities/{{ row.id }}" class="action">
+  {{ m.csrf(user) }}
+  <p><label><span>Nomi</span><input name="name" value="{{ university.name }}" maxlength="300" required></label></p>
+  <div class="fields">
+    <label><span>Hudud</span><input name="region" value="{{ university.region or "" }}" maxlength="100"></label>
+    <label><span>Turi</span><select name="type">
+      {% for type in types %}<option value="{{ type }}"{% if university.type == type %} selected{% endif %}>{{ t("university_type." ~ type) }}</option>{% endfor %}
+    </select></label>
+  </div>
+  <label class="check"><input type="checkbox" name="active" value="yes"{% if university.is_active %} checked{% endif %}><span>Bot qidiruvida ko'rinsin</span></label>
+  <button>Saqlash</button>
+</form>
+{% endif %}
+{% endblock %}

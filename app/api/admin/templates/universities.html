@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Shablonlar{% endblock %}
+{% block content %}
+<h1>Shablonlar</h1>
+<form class="row" role="search" hx-get="/admin/templates" hx-trigger="input delay:400ms, submit" hx-target="#list" hx-select="#list" hx-swap="outerHTML">
+  <label class="wide"><span>OTM nomi</span><input type="search" name="q" value="{{ q }}" maxlength="300" autocomplete="off"></label>
+  <button class="plain">Qidirish</button>
+  <a class="button" href="/admin/templates/new">Yangi OTM qo'shish</a>
+</form>
+<div class="table" id="list">
+{% if rows %}
+<table>
+  <thead><tr><th>OTM</th><th>Hudud</th><th>Fakultet va til</th><th>Versiya</th><th>Holat</th></tr></thead>
+  {% for row in rows %}
+  <tbody>
+    {% for template in row.templates or [None] %}
+    <tr>
+      {% if loop.first %}
+      <td rowspan="{{ loop.length }}">
+        <a href="/admin/universities/{{ row.id }}">{{ row.university.name if row.university else "Umumiy talab (OTMsiz)" }}</a>
+        {% if row.university and not row.university.is_active %}<span class="tag">yashirilgan</span>{% endif %}
+      </td>
+      <td rowspan="{{ loop.length }}">{{ (row.university.region if row.university else None) or "—" }}</td>
+      {% endif %}
+      {% if template %}
+      <td><a href="/admin/templates/{{ template.id }}">{{ m.template_name(template) }}</a></td>
+      <td>{{ template.version }}</td>
+      <td>{{ m.tag("template_status", template.status) }}</td>
+      {% else %}<td colspan="3" class="muted">Shablon yo'q</td>{% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+  {% endfor %}
+</table>
+{% else %}<p>Bunday OTM topilmadi.</p>{% endif %}
+</div>
+{% endblock %}

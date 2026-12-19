@@ -98,6 +98,8 @@ class Fix(CreatedAtMixin, Base):
     tries: Mapped[int] = mapped_column(server_default=text("0"))
     # Error code only, never dissertation text.
     error: Mapped[str | None] = mapped_column(String(64))
+    # The type and the place of an internal error, or the code of IntegrityError.
+    error_detail: Mapped[str | None] = mapped_column(String(200))
     similarity: Mapped[float | None]
     fixed_count: Mapped[int] = mapped_column(server_default=text("0"))
     remaining_count: Mapped[int] = mapped_column(server_default=text("0"))
@@ -117,7 +119,10 @@ class Notice(CreatedAtMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[NoticeKind] = mapped_column(enum_column(NoticeKind, "kind"))
-    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    # What the message is about: an order, a request for a university or a request to open a file.
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"))
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("template_requests.id"))
+    access_id: Mapped[int | None] = mapped_column(ForeignKey("file_access.id", ondelete="CASCADE"))
     payment_id: Mapped[int | None] = mapped_column(ForeignKey("payments.id"))
     fix_id: Mapped[int | None] = mapped_column(ForeignKey("fixes.id", ondelete="CASCADE"))
     sent_at: Mapped[datetime | None] = mapped_column(index=True)

@@ -61,3 +61,19 @@ def test_database_rejects(database, setup, rejected):
     asyncio.run(execute(url, *setup))
     with pytest.raises(IntegrityError):
         asyncio.run(execute(url, rejected))
+
+
+def test_finished_checks_are_counted_by_the_upgrade(database):
+    url, config = database
+    command.downgrade(config, "0005")
+    document = (
+        "INSERT INTO documents (user_id, template_id, file_key, delete_at) "
+        "VALUES (1, 1, 'k', now())"
+    )
+    check = "INSERT INTO checks (document_id, status, finished_at) VALUES (1, '{}', '{}')"
+    late = "2026-01-01 20:00+00"  # It is the next day in Tashkent.
+    checks = [check.format(*c) for c in (("done", late), ("done", late), ("failed", late))]
+    asyncio.run(execute(url, USER, TEMPLATE, document, *checks))
+    command.upgrade(config, "head")
+    expected = "day = '2026-01-02' AND template_id = 1 AND done = 2 AND failed = 1"
+    asyncio.run(execute(url, f"SELECT 1 / count(*) FROM daily_checks WHERE {expected}"))

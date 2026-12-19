@@ -7,7 +7,7 @@ from aiogram.types import CallbackQuery, ErrorEvent, Message
 
 from app.bot import keyboards
 from app.bot.context import Texts, UserMiddleware
-from app.bot.handlers import check, orders, plans, request, start, works
+from app.bot.handlers import access, check, orders, plans, request, start, works
 from app.i18n import translate
 from app.logs import log_failure
 
@@ -27,6 +27,7 @@ def build_router() -> Router:
         works.router,
         plans.menu,
         orders.router,
+        access.router,
         check.router,
         request.router,
         plans.router,

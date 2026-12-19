@@ -1,9 +1,10 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Check, Document, Issue, Template, User
+from app.models import Check, DailyChecks, Document, Issue, Template, User
 from app.models.enums import CheckStatus
 
 ACTIVE = (CheckStatus.QUEUED, CheckStatus.RUNNING)
@@ -23,6 +24,18 @@ class CheckRepository:
             issue.check_id = check_id
         self._session.add_all(issues)
         await self._session.flush()
+
+    async def count(self, day: date, template_id: int, done: int = 0, failed: int = 0) -> None:
+        """Statistics that stay after the work itself is deleted."""
+        statement = insert(DailyChecks).values(
+            day=day, template_id=template_id, done=done, failed=failed
+        )
+        await self._session.execute(
+            statement.on_conflict_do_update(
+                index_elements=["day", "template_id"],
+                set_={"done": DailyChecks.done + done, "failed": DailyChecks.failed + failed},
+            )
+        )
 
     async def locked(self, check_id: int) -> tuple[Check, Document] | None:
         """The check with its document. Nobody else changes them until the transaction ends."""

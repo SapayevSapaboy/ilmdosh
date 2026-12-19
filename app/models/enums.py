@@ -55,6 +55,9 @@ class NoticeKind(StrEnum):
     ADMIN_REFUNDED = "admin_refunded"
     STUDENT_REFUND = "student_refund"
     STUDENT_REFUNDED = "student_refunded"
+    REQUEST_DONE = "request_done"
+    REQUEST_REJECTED = "request_rejected"
+    FILE_ACCESS = "file_access"
 
 
 class PlanStep(StrEnum):
@@ -76,6 +79,25 @@ class AICallStatus(StrEnum):
     # The answer broke the schema or the boundary and was not shown.
     BLOCKED = "blocked"
     FAILED = "failed"
+
+
+class AdminRole(StrEnum):
+    ADMIN = "admin"
+    OPERATOR = "operator"
+
+
+class RequestStatus(StrEnum):
+    NEW = "new"
+    IN_PROGRESS = "in_progress"
+    DONE = "done"
+    REJECTED = "rejected"
+
+
+class AccessStatus(StrEnum):
+    ASKED = "asked"
+    ALLOWED = "allowed"
+    # Refused at once or taken back later.
+    DENIED = "denied"
 
 
 def enum_column(enum: type[StrEnum], name: str) -> Enum:

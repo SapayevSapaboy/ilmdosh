@@ -6,6 +6,7 @@ from datetime import datetime
 from app.bot.keyboards import money
 from app.i18n import translate
 from app.models.enums import CheckStatus, FixStatus, OrderStatus
+from app.services.access import ACCESS_TIME
 from app.services.checks import KEEP_DAYS, CheckView
 from app.services.fixes import FixView
 from app.services.limits import TASHKENT
@@ -178,4 +179,8 @@ def notice_text(view: NoticeView, lang: str) -> str:
         reference=view.reference or "",
         similarity=round((view.similarity or 0) * 100),
         student=view.telegram_id,
+        university=view.university or "",
+        reason=translate(f"access_reason.{view.reason}", lang) if view.reason else "",
+        date=_time(view.work_date) if view.work_date else "",
+        days=ACCESS_TIME.days,
     )

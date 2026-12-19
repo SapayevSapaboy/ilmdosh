@@ -6,14 +6,16 @@ from datetime import datetime, timedelta
 
 from app.db import Sessions
 from app.models import AuditLog, Document, Fix, Order
-from app.models.enums import FixStatus, OrderStatus
+from app.models.enums import FixStatus, NoticeKind, OrderStatus, PaymentStatus
 from app.queue import WorkQueue
 from app.repositories.checks import CheckRepository
 from app.repositories.orders import OrderRepository
+from app.services.audit import write_audit
 from app.services.checks import KEEP_DAYS, CheckService
 from app.services.limits import utc_now
-from app.services.order_status import change_status
+from app.services.order_status import change_status, reopen
 from app.services.orders import OrderView, order_view
+from app.services.refused import Refused
 from app.storage import Storage
 
 
@@ -176,6 +178,39 @@ class FixService:
             if status == FixStatus.DONE and order.status == OrderStatus.PAID:
                 change_status(order, OrderStatus.DELIVERED)
 
+    async def restart(self, fix_id: int, actor: str, may_reopen: bool) -> None:
+        """The administrator repeats a failed file.
+
+        may_reopen: the file that was paid for may be repeated too. Its money is then not returned.
+        """
+        async with self._sessions.begin() as session:
+            repository, fix, order = await locked_fix(session, fix_id)
+            if fix is None or not restartable(fix, order) or await repository.active_fix(order.id):
+                raise Refused("not_failed")
+            if fix.is_first:
+                if not may_reopen:
+                    raise Refused("role")
+                await self._reopen(repository, order)
+            else:
+                order.attempts_left -= 1
+            fix.status, fix.tries = FixStatus.QUEUED, 0
+            # The message about the failure is changed when the work begins.
+            fix.shown_status = FixStatus.QUEUED.value
+            fix.error = fix.error_detail = fix.started_at = fix.finished_at = None
+            write_audit(session, actor, "fix.restarted", "fix", fix_id)
+        await self._queue.enqueue_fix(fix_id)
+
+    @staticmethod
+    async def _reopen(repository: OrderRepository, order: Order) -> None:
+        """Only the payment that has opened the order is kept. A second one is still returned."""
+        waiting = await repository.payments(order.id, PaymentStatus.REFUND_PENDING)
+        payment = next((p for p in waiting if p.performed_at == order.paid_at), None)
+        if payment is None:
+            raise Refused("not_failed")
+        reopen(order)
+        payment.status = PaymentStatus.PAID
+        await repository.drop_unsent(NoticeKind.ADMIN_REFUND, payment.id)
+
     async def decide(self, fix_id: int, approve: bool, actor: str) -> bool:
         """The administrator decides whether the file is another version of the paid work."""
         async with self._sessions.begin() as session:
@@ -201,6 +236,14 @@ class FixService:
             )
             await self._storage.delete(*filter(None, unwanted))
             return True
+
+
+def restartable(fix: Fix, order: Order) -> bool:
+    if fix.status != FixStatus.FAILED or fix.error in ("other_work", "refunded"):
+        return False
+    if fix.is_first:
+        return order.status == OrderStatus.REFUND_PENDING and order.paid_at is not None
+    return order_view(order).accepts_files
 
 
 async def locked_fix(session, fix_id: int) -> tuple[OrderRepository, Fix | None, Order | None]:

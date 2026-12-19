@@ -16,6 +16,7 @@ from app.config import Settings, get_settings
 from app.db import create_engine, create_sessions
 from app.queue import ArqWorkQueue, redis_settings
 from app.repositories.limits import LimitRepository
+from app.services.access import AccessService
 from app.services.ai import build_provider
 from app.services.catalog import CatalogService
 from app.services.checks import CheckService
@@ -73,6 +74,7 @@ def build_services(
         payment_test_mode=settings.payment_test_mode,
         bot_link=bot_link,
         plans=build_assistant(settings, engine),
+        access=AccessService(sessions, files),
     )
 
 

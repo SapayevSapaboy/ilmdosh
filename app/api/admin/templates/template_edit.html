@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% set template = page.template %}
+{% set name = page.university.name if page.university else "Umumiy talab" %}
+{% block title %}Tahrirlash: {{ name }}{% endblock %}
+{% block content %}
+<a class="back" href="/admin/templates/{{ template.id }}">← {{ name }}</a>
+<h1>{{ m.template_name(template) }}: tahrirlash</h1>
+{% if problems %}<p class="note bad" role="alert">Saqlanmadi. {{ problems|length }} ta maydonni tuzating:
+  {% for path in problems %}{{ path_label(path) }}{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+<p>Hujjatda yozilmagan qiymatni bo'sh qoldiring.{% if page.university %} U umumiy talabdan olinadi, u yerda ham bo'lmasa, tekshirilmaydi.{% endif %}</p>
+<form method="post" action="/admin/templates/{{ template.id }}/edit">
+  {{ m.csrf(user) }}{{ m.hidden("state", state) }}
+  <fieldset><legend>Talab hujjati</legend>
+    <p><label><span>Hujjat nomi va raqami</span><input name="source_name" value="{{ (values.get("source_name") or [""])[0] }}" maxlength="500"{{ m.invalid(problems, "source_name") }}>{{ m.problem(problems, "source_name") }}</label></p>
+    <div class="fields"><label><span>Hujjat sanasi</span><input type="date" name="source_date" value="{{ (values.get("source_date") or [""])[0] }}"{{ m.invalid(problems, "source_date") }}>{{ m.problem(problems, "source_date") }}</label></div>
+  </fieldset>
+  {% for group in groups %}
+  <fieldset><legend>{{ t("group." ~ group.path) }}</legend>
+    <div class="fields">
+    {% for field in group.fields if field.kind != "sections" %}{{ m.input(field, field.path, field_label(field.path), values, problems) }}{% endfor %}
+    </div>
+    {% for field in group.fields if field.kind == "sections" %}
+    <p class="small"><strong>{{ field_label(field.path) }}</strong></p>
+    <div class="fields">
+      {% for item in field.options + ("-",) %}
+      <label class="check"><input type="checkbox" name="{{ field.path }}" value="{{ item }}"{% if item|string in values.get(field.path, []) %} checked{% endif %}><span>{{ option(item|string) }}</span></label>
+      {% endfor %}
+    </div>
+    {{ m.problem(problems, field.path) }}
+    {% endfor %}
+  </fieldset>
+  {% endfor %}
+  <h2>Ish tarkibi</h2>
+  <p>Ishda bo'ladigan bo'limlarni belgilang. Tartib raqami ularning ketma-ketligini bildiradi. Hech biri belgilanmasa, tarkib {% if page.university %}umumiy talabdan olinadi{% else %}tekshirilmaydi{% endif %}.</p>
+  {% for key in sections %}
+  {% set prefix = "sections." ~ key ~ "." %}
+  <div class="section">
+    <label class="check on"><input type="checkbox" name="{{ prefix }}on" value="yes"{% if values.get(prefix ~ "on") %} checked{% endif %}><span>{{ t("value." ~ key) }}</span></label>
+    <div class="fields">
+      <label><span>Tartib raqami</span><input name="{{ prefix }}order" inputmode="numeric" value="{{ (values.get(prefix ~ "order") or [loop.index])[0] }}"{{ m.invalid(problems, prefix ~ "order") }}>{{ m.problem(problems, prefix ~ "order") }}</label>
+      {% for field in section_fields %}{{ m.input(field, prefix ~ field.path, field_label(field.path), values, problems, required=field.path == "required") }}{% endfor %}
+    </div>
+    {% if key not in untitled %}
+    {% for lang in langs %}
+    {% if loop.index == 2 %}<details><summary>Boshqa tillardagi sarlavhalar</summary><div class="fields">{% endif %}
+    <label><span>Sarlavhasi, {{ t("lang." ~ lang) }}</span><textarea name="{{ prefix }}names.{{ lang }}" rows="2"{{ m.invalid(problems, prefix ~ "names." ~ lang) }}>{{ (values.get(prefix ~ "names." ~ lang) or [""])[0] }}</textarea>
+      {% if loop.first %}<small class="muted">Bir nechta varianti bo'lsa, har birini yangi qatordan yozing.</small>{% endif %}{{ m.problem(problems, prefix ~ "names." ~ lang) }}</label>
+    {% endfor %}</div></details>
+    {% endif %}
+  </div>
+  {% endfor %}
+  <div class="save"><button>Qoralama sifatida saqlash</button><a href="/admin/templates/{{ template.id }}">Bekor qilish</a></div>
+</form>
+{% endblock %}

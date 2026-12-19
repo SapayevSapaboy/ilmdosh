@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% set order = page.order %}
+{% block title %}Buyurtma №{{ order.id }}{% endblock %}
+{% block content %}
+<a class="back" href="/admin/orders">← Buyurtmalar</a>
+<h1>Buyurtma №{{ order.id }} {{ m.tag("order_status", order.status) }}</h1>
+<dl>
+  <dt>Talaba ID</dt><dd>{{ page.telegram_id }}</dd>
+  <dt>Narx</dt><dd>{{ order.price|money }} so'm</dd>
+  <dt>Ochilgan</dt><dd>{{ order.created_at|time }}</dd>
+  <dt>To'langan</dt><dd>{{ order.paid_at|time }}</dd>
+  <dt>Muddati</dt><dd>{{ order.expires_at|time }}</dd>
+  <dt>Qolgan yuklashlar</dt><dd>{{ order.attempts_left }}</dd>
+</dl>
+<h2>To'lovlar</h2>
+{% for payment in page.payments %}
+<div class="action">
+  <p>{{ payment.provider|capitalize }}, {{ payment.amount|money }} so'm {{ m.tag("payment_status", payment.status) }}</p>
+  <dl>
+    <dt>Tranzaksiya</dt><dd>{{ payment.transaction_id }}</dd>
+    {% if payment.reference %}<dt>Kabinetdagi raqami</dt><dd>{{ payment.reference }}</dd>{% endif %}
+    <dt>O'tkazilgan</dt><dd>{{ payment.performed_at|time }}</dd>
+    {% if payment.cancelled_at %}<dt>Bekor qilingan</dt><dd>{{ payment.cancelled_at|time }}</dd>{% endif %}
+  </dl>
+  {% if payment.status == "refund_pending" %}
+  {% if user.is_admin %}
+  <form method="post" action="/admin/payments/{{ payment.id }}/refunded">
+    {{ m.csrf(user) }}{{ m.hidden("order_id", order.id) }}
+    <p>Dastur pulni o'zi qaytarmaydi. Avval {{ payment.provider|capitalize }} kabinetida qaytaring. Belgilagach, talabaga pul qaytarilgani aytiladi.</p>
+    {{ m.sure("Pulni kabinetda qaytardim") }}
+    <button>Qaytarildi deb belgilash</button>
+  </form>
+  {% else %}<p>Qaytarishni admin belgilaydi.</p>{% endif %}{% endif %}
+</div>
+{% else %}<p>To'lov bo'lmagan.</p>{% endfor %}
+<h2>Fayllar</h2>
+{% for fix in page.fixes %}
+<div class="action">
+  <p>Fayl №{{ fix.id }}{{ ", to'langan ish" if fix.is_first else ", yangi versiya" }} {{ m.tag("fix_status", fix.status) }} <a href="/admin/documents/{{ fix.document_id }}">Ish №{{ fix.document_id }}</a></p>
+  {% if fix.error %}<p class="problem">{{ error_text(fix.error) }}</p>{% endif %}
+  {% if fix.status == "review" %}
+  <p>To'langan ishga o'xshashligi: {{ ((fix.similarity or 0) * 100)|round|int }}%. Shu ishning yangi versiyasimi?</p>
+  {% if user.is_admin %}
+  <form method="post" action="/admin/fixes/{{ fix.id }}/decide">
+    {{ m.csrf(user) }}{{ m.hidden("order_id", order.id) }}
+    <button name="decision" value="allow">Ha, fayl berilsin</button>
+    <button class="danger" name="decision" value="reject">Boshqa ish, rad etilsin</button>
+  </form>
+  {% else %}<p>Bu haqda admin qaror qiladi.</p>{% endif %}{% endif %}
+</div>
+{% else %}<p>Fayl yo'q yoki muddati tugab o'chirilgan.</p>{% endfor %}
+{% endblock %}

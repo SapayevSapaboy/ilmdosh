@@ -196,7 +196,7 @@ def fixed_files(view: FixView, fixed: bytes, changes: bytes) -> list[InputMediaD
 
 
 class NoticeNotifier(Notifier):
-    """Notices about money. Those to the administrator are never dropped."""
+    """Notices that must reach a person. Those to the administrator are never dropped."""
 
     title = "Notice"
 

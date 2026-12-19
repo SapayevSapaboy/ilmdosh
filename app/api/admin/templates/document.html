@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% set document = page.document %}
+{% block title %}Ish №{{ document.id }}{% endblock %}
+{% block content %}
+<a class="back" href="/admin/errors">← Xatolar</a>
+<h1>Ish №{{ document.id }}</h1>
+<dl>
+  <dt>OTM</dt><dd>{{ page.name or "Umumiy talab" }}</dd>
+  <dt>Yuborilgan</dt><dd>{{ document.created_at|time }}</dd>
+  <dt>O'chiriladi</dt><dd>{{ document.delete_at|time }}</dd>
+</dl>
+<div class="table"><table>
+  <thead><tr><th>Nima</th><th>Holat</th><th>Sabab</th><th>Tugagan</th></tr></thead>
+  <tbody>
+  {% for check in page.checks %}<tr><td>Tekshiruv №{{ check.id }}</td><td>{{ m.tag("check_status", check.status) }}</td><td>{{ error_text(check.error) if check.error else "—" }}</td><td>{{ check.finished_at|time }}</td></tr>{% endfor %}
+  {% for fix in page.fixes %}<tr><td>Tuzatish №{{ fix.id }}, <a href="/admin/orders/{{ fix.order_id }}">buyurtma №{{ fix.order_id }}</a></td><td>{{ m.tag("fix_status", fix.status) }}</td><td>{{ error_text(fix.error) if fix.error else "—" }}</td><td>{{ fix.finished_at|time }}</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+<h2>Faylni ochish</h2>
+{% if allowed %}
+<p class="note good">Talaba ruxsat bergan. Har ochish amallar jurnaliga yoziladi.</p>
+<form method="post" action="/admin/documents/{{ document.id }}/open" class="row">
+  {{ m.csrf(user) }}
+  <button class="plain" name="kind" value="source">Asl fayl</button>
+  {% if page.checks|selectattr("status", "equalto", "done")|list %}<button class="plain" name="kind" value="report">Hisobot</button>{% endif %}
+</form>
+{% for fix in page.fixes if fix.status in ("done", "review") %}
+<form method="post" action="/admin/documents/{{ document.id }}/open" class="row">
+  {{ m.csrf(user) }}{{ m.hidden("item", fix.id) }}
+  <button class="plain" name="kind" value="fixed">Tuzatilgan fayl №{{ fix.id }}</button>
+  <button class="plain" name="kind" value="changes">O'zgarishlar №{{ fix.id }}</button>
+</form>
+{% endfor %}
+{% elif can_ask %}
+<form method="post" action="/admin/documents/{{ document.id }}/ask" class="action">
+  {{ m.csrf(user) }}
+  <p>Faylni faqat talaba ruxsati bilan ochish mumkin. Bot undan ruxsat so'raydi, javob 3 kun amal qiladi.</p>
+  <div class="row"><label><span>Sabab (talabaga ko'rsatiladi)</span><select name="reason">{% for reason in reasons %}<option value="{{ reason }}">{{ t("access_reason." ~ reason) }}</option>{% endfor %}</select></label>
+  <button>Ruxsat so'rash</button></div>
+</form>
+{% elif page.access[0].status == "asked" %}<p class="note wait">Ruxsat so'ralgan, talaba hali javob bermagan.</p>
+{% else %}<p class="note bad">Talaba ruxsat bermagan yoki uni bekor qilgan. Bu ish uchun qayta so'rab bo'lmaydi.</p>{% endif %}
+{% if page.access %}
+<div class="table"><table>
+  <thead><tr><th>So'ragan</th><th>Sabab</th><th>So'ralgan</th><th>Javob</th><th>Javob vaqti</th></tr></thead>
+  <tbody>{% for access in page.access %}<tr><td>{{ access.actor }}</td><td>{{ t("access_reason." ~ access.reason) }}</td><td>{{ access.created_at|time }}</td><td>{{ m.tag("access_status", access.status) }}</td><td>{{ access.answered_at|time }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+{% endblock %}

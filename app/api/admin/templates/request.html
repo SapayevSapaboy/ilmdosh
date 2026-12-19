@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}So'rov №{{ item.id }}{% endblock %}
+{% block content %}
+<a class="back" href="/admin/requests">← So'rovlar</a>
+<h1>So'rov №{{ item.id }} {{ m.tag("request_status", item.status) }}</h1>
+<dl>
+  <dt>Talaba yozgan nom</dt><dd>{{ item.university_name }}</dd>
+  <dt>Yuborilgan</dt><dd>{{ item.created_at|time }}</dd>
+  {% if item.closed_at %}<dt>Yopilgan</dt><dd>{{ item.closed_at|time }}</dd>{% endif %}
+  {% if university %}<dt>Qo'shilgan OTM</dt><dd><a href="/admin/universities/{{ university.id }}">{{ university.name }}</a></dd>{% endif %}
+</dl>
+{% if item.file_key %}
+<form method="post" action="/admin/requests/{{ item.id }}/document"><p>{{ m.csrf(user) }}<button class="plain">Talab hujjatini yuklab olish</button></p></form>
+{% else %}<p class="note wait">Talaba hujjat yubormagan. Rasmiy hujjatni o'zingiz topishingiz kerak.</p>{% endif %}
+{% if not item.closed_at %}
+<h2>Keyingi qadam</h2>
+{% if item.status == "new" %}
+<form method="post" action="/admin/requests/{{ item.id }}/start"><p>{{ m.csrf(user) }}<button>Ishga olish</button></p></form>
+{% endif %}
+<p><a class="button plain" href="/admin/templates/new?{{ {"name": item.university_name}|urlencode }}">Yangi OTM qo'shish</a></p>
+<form method="post" action="/admin/requests/{{ item.id }}/finish" class="action">
+  {{ m.csrf(user) }}
+  <p>OTM shabloni tayyor bo'lgach, uni tanlang. Bot talabaga xabar yuboradi.</p>
+  <div class="row"><label class="wide"><span>Qo'shilgan OTM</span><select name="university_id" required><option value="">tanlang</option>
+    {% for one in usable %}<option value="{{ one.id }}">{{ one.name }}</option>{% endfor %}</select></label>
+  <button>Bajarildi, talabaga aytish</button></div>
+</form>
+<form method="post" action="/admin/requests/{{ item.id }}/reject" class="action">
+  {{ m.csrf(user) }}
+  <p>Rad etilsa, talabaga talab hujjati topilmagani aytiladi va hujjat bilan qayta yuborish so'raladi.</p>
+  {{ m.sure("So'rovni bajarib bo'lmaydi") }}
+  <button class="danger">Rad etish</button>
+</form>
+{% endif %}
+{% endblock %}

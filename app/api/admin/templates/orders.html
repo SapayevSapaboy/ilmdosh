@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Buyurtmalar{% endblock %}
+{% block content %}
+<h1>Buyurtma va to'lovlar</h1>
+{% if test_mode %}<p class="note wait">To'lovlar sinov rejimida: bu yozuvlar haqiqiy pul emas.</p>{% endif %}
+<form class="row" role="search" hx-get="/admin/orders" hx-trigger="input delay:400ms, change, submit" hx-target="#list" hx-select="#list" hx-swap="outerHTML">
+  <label class="wide"><span>Buyurtma, tranzaksiya yoki Telegram raqami</span><input type="search" name="q" value="{{ query.text }}" maxlength="128" autocomplete="off"></label>
+  <label><span>Holat</span><select name="status"><option value="">hammasi</option>
+    {% for item in filters %}<option value="{{ item }}"{% if item == query.status %} selected{% endif %}>{{ t("order_filter." ~ item) if item in ("refunds", "reviews") else t("order_status." ~ item) }}</option>{% endfor %}</select></label>
+  <label><span>To'lov tizimi</span><select name="provider"><option value="">hammasi</option>
+    {% for item in providers %}<option value="{{ item }}"{% if item == query.provider %} selected{% endif %}>{{ item|capitalize }}</option>{% endfor %}</select></label>
+  <label><span>Sanadan</span><input type="date" name="start" value="{{ query.start or "" }}"></label>
+  <label><span>Sanagacha</span><input type="date" name="end" value="{{ query.end or "" }}"></label>
+  <button class="plain">Qidirish</button>
+</form>
+<div id="list">
+{% if rows %}
+<div class="table"><table>
+  <thead><tr><th>№</th><th>Sana</th><th>Talaba ID</th><th class="number">Narx, so'm</th><th>Holat</th><th>To'lovlar</th></tr></thead>
+  <tbody>{% for row in rows %}
+    <tr><td><a href="/admin/orders/{{ row.order.id }}">{{ row.order.id }}</a></td><td>{{ row.order.created_at|time }}</td><td>{{ row.telegram_id }}</td>
+    <td class="number">{{ row.order.price|money }}</td><td>{{ m.tag("order_status", row.order.status) }}</td>
+    <td>{% for payment in row.payments %}<div>{{ payment.provider|capitalize }} {{ payment.reference or payment.transaction_id }} {{ m.tag("payment_status", payment.status) }}</div>{% else %}—{% endfor %}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% else %}<p>Buyurtma topilmadi.</p>{% endif %}
+{{ m.pages(page, more, {"q": query.text, "status": query.status, "provider": query.provider, "start": query.start or "", "end": query.end or ""}|urlencode) }}
+</div>
+{% endblock %}

@@ -21,6 +21,8 @@ from app.bot.plan_messages import split
 from app.bot.progress import FixNotifier, NoticeNotifier, ProgressNotifier
 from app.config import load_settings
 from app.i18n import translate
+from app.models import Notice
+from app.models.enums import NoticeKind
 from app.services.processing import EngineResult
 from docengine.issues import Severity
 from tests.fakes import Student, buttons, issue, text_of, world
@@ -588,6 +590,54 @@ async def to_review(s: Student) -> list:
     await s.press(button(sent, "button.plan_accept"))
     await s.write("Turizm xizmatlarini raqamlashtirish yo'llarini taklif qilish")
     return await s.write("Nazariyani o'rganish\nHolatni tahlil qilish")
+
+
+async def test_student_decides_who_opens_the_work(database, dispatcher):
+    async with world(database) as w:
+        s = student(dispatcher, w)
+        await agree(s)
+        await w.new_order(telegram_id=7)
+        await w.access.ask(1, "error", "panel:boss")
+        notifier = NoticeNotifier(s.bot, w.notices, None)
+        await notifier.tick()
+        question = s.telegram.sent[-1]
+        assert question.chat_id == 7 and uz("access_reason.error") in question.text
+        allow, deny = buttons(question).values()
+
+        stranger = student(dispatcher, w, user_id=8)
+        await agree(stranger)
+        [gone] = await stranger.press(allow)
+        assert text_of(gone) == uz("bot.access_gone")
+
+        [allowed] = await s.press(allow)
+        assert text_of(allowed) == uz("bot.access_allowed", days=3)
+        assert (await w.access.open(1, "source", None, "panel:boss"))[1] == b"file"
+        [revoke] = buttons(allowed).values()
+        [denied] = await s.press(revoke)
+        assert text_of(denied) == uz("bot.access_denied")
+        # An old button does not give the permission again.
+        [still] = await s.press(allow)
+        assert text_of(still) == uz("bot.access_denied")
+
+
+async def test_student_is_told_about_the_request(database, dispatcher):
+    async with world(database) as w:
+        s = student(dispatcher, w)
+        await agree(s)
+        user = await w.users.get(7, "uz")
+        for name in ("Birinchi", "Ikkinchi"):
+            await w.users.request_template(user.id, name, None)
+        async with w.sessions.begin() as session:
+            session.add(Notice(kind=NoticeKind.REQUEST_DONE, request_id=1))
+            session.add(Notice(kind=NoticeKind.REQUEST_REJECTED, request_id=2))
+        notifier = NoticeNotifier(s.bot, w.notices, None)
+        await notifier.tick()
+        done, rejected = s.telegram.sent[-2:]
+        assert text_of(done) == uz("notice.request_done", university="Birinchi")
+        assert text_of(rejected) == uz("notice.request_rejected", university="Ikkinchi")
+        [asked] = await s.press(*buttons(done).values())
+        assert text_of(asked)
+        assert await w.notices.unsent(with_admin=True) == []
 
 
 async def test_plan_without_a_key_is_not_offered(database, dispatcher):

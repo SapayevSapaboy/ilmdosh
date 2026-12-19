@@ -1,0 +1,38 @@
+{% import "_macros.html" as m %}
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyEnabled":false,"historyCacheSize":0}'>
+  <title>{% block title %}{% endblock %} · Ilmdosh</title>
+  <link rel="stylesheet" href="/admin/static/panel.css">
+  <script src="/admin/static/htmx-2.0.11.min.js" defer></script>
+</head>
+<body>
+{% if user %}
+<header class="top">
+  <strong>Ilmdosh</strong>
+  <nav aria-label="Bo'limlar">
+    {% for url, name in [
+      ("/admin", "Bosh sahifa"), ("/admin/templates", "Shablonlar"), ("/admin/requests", "So'rovlar"),
+      ("/admin/orders", "Buyurtmalar"), ("/admin/errors", "Xatolar")
+    ] + ([("/admin/statistics", "Statistika"), ("/admin/audit", "Amallar jurnali")] if user.is_admin else []) %}
+    <a href="{{ url }}"{% if path == url or (url != "/admin" and path.startswith(url)) %} aria-current="page"{% endif %}>{{ name }}</a>
+    {% endfor %}
+  </nav>
+  <form method="post" action="/admin/logout">
+    {{ m.csrf(user) }}
+    <span class="muted small">{{ user.login }}, {{ t("role." ~ user.role) }}</span>
+    <button class="link">Chiqish</button>
+  </form>
+</header>
+{% endif %}
+<main class="{% block width %}{% endblock %}">
+  {% if message %}<p class="note good" role="status">{{ message }}</p>{% endif %}
+  {% if refusal %}<p class="note bad" role="alert">{{ refusal }}</p>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

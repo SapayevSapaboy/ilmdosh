@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% set template = page.template %}
+{% set name = page.university.name if page.university else "Umumiy talab" %}
+{% block title %}{{ name }}{% endblock %}
+{% block content %}
+<a class="back" href="/admin/universities/{{ template.university_id or 0 }}">← {{ name }}</a>
+<h1>{{ m.template_name(template) }}, {{ template.version }}-versiya {{ m.tag("template_status", template.status) }}</h1>
+<dl>
+  <dt>Talab manbasi</dt><dd>{{ template.source_name or "ko'rsatilmagan" }}</dd>
+  <dt>Manba sanasi</dt><dd>{{ template.source_date|day }}</dd>
+</dl>
+<p>
+  {% if page.is_latest %}<a class="button" href="/admin/templates/{{ template.id }}/edit">Tahrirlash</a>
+  {% else %}<a href="/admin/templates/{{ page.versions[0].id }}">Oxirgi versiyaga o'tish</a>{% endif %}
+</p>
+{% if page.is_latest and template.status == "approved" %}<p class="muted">Bu versiya ishlatilmoqda. Tahrirlasangiz, yangi qoralama ochiladi va tasdiqlanguncha talabalarga ta'sir qilmaydi.</p>{% endif %}
+
+{% if page.missing %}
+<details><summary>Bo'sh maydonlar: {{ page.missing|length }} ta</summary>
+  <p class="muted">Ular {% if page.university %}umumiy talabdan olinadi, u yerda ham bo'lmasa, tekshirilmaydi{% else %}tekshirilmaydi{% endif %}.</p>
+  <ul>{% for path in page.missing %}<li>{{ path_label(path) }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+
+<h2>Versiyalar farqi</h2>
+{% if page.versions|length > 1 %}
+<form class="row" method="get">
+  <label><span>Shu versiya bilan solishtirish</span>
+    <select name="compare">
+      {% for version in page.versions if version.id != template.id %}
+      <option value="{{ version.id }}"{% if page.compared_with and page.compared_with.id == version.id %} selected{% endif %}>{{ version.version }}-versiya, {{ t("template_status." ~ version.status) }}</option>
+      {% endfor %}
+    </select></label>
+  <button class="plain">Solishtirish</button>
+</form>
+{% endif %}
+{% if not page.compared_with %}<p>Solishtirish uchun oldingi versiya yo'q.</p>
+{% elif not page.changes %}<p>{{ page.compared_with.version }}-versiyadan farqi yo'q.</p>
+{% else %}
+<div class="table"><table>
+  <thead><tr><th>Maydon</th><th>{{ page.compared_with.version }}-versiyada</th><th>{{ template.version }}-versiyada</th></tr></thead>
+  <tbody>{% for change in page.changes %}
+    <tr><td>{{ path_label(change.path) }}</td><td><del>{{ change_text(change, change.old) }}</del></td><td><ins>{{ change_text(change, change.new) }}</ins></td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% endif %}
+
+<h2>Sinov faylida tekshirish</h2>
+<p>Bu shablon bo'yicha namuna faylni tekshiradi. Talaba yuborgan faylni bu yerga yuklamang. Namuna tekshiruvdan keyin, hisobot bir kundan keyin o'chiriladi.</p>
+<form class="row" method="post" action="/admin/templates/{{ template.id }}/trials" enctype="multipart/form-data">
+  {{ m.csrf(user) }}
+  <label class="wide"><span>DOCX yoki DOC, 20 MB gacha</span><input type="file" name="file" accept=".docx,.doc" required></label>
+  <button class="plain">Tekshirish</button>
+</form>
+{% for trial in page.trials %}{% include "_trial.html" %}{% endfor %}
+
+{% if template.status == "draft" and page.is_latest and page.university %}
+<h2>Tasdiqlash</h2>
+{% if not user.is_admin %}<p>Shablonni faqat admin tasdiqlaydi.</p>
+{% elif not template.source_name or not template.source_date %}<p class="note wait">Avval tahrirlash sahifasida talab manbasi va sanasini kiriting.</p>
+{% else %}
+<form method="post" action="/admin/templates/{{ template.id }}/approve" class="action">
+  {{ m.csrf(user) }}{{ m.hidden("state", page.state) }}
+  {% if not page.trials %}<p class="note wait">Bu versiya hali sinov faylida tekshirilmagan.</p>{% endif %}
+  <p>Tasdiqlangach, yangi tekshiruvlar shu versiya bo'yicha o'tadi, oldingi versiya arxivga tushadi.</p>
+  {{ m.sure("Qiymatlarni rasmiy hujjat bilan solishtirdim") }}
+  <button>Tasdiqlash</button>
+</form>
+{% endif %}{% endif %}
+{% endblock %}

@@ -11,7 +11,7 @@ TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
     S.CANCELLED: {S.REFUND_PENDING},
     S.PAID: {S.DELIVERED, S.REFUND_PENDING, S.REFUNDED},
     S.DELIVERED: {S.EXPIRED, S.REFUND_PENDING, S.REFUNDED},
-    S.REFUND_PENDING: {S.REFUNDED},
+    S.REFUND_PENDING: {S.REFUNDED},  # reopen() is the only way back.
     S.REFUNDED: set(),
 }
 
@@ -28,3 +28,10 @@ def change_status(order: Order, status: OrderStatus) -> None:
     order.status = status
     if status in (S.EXPIRED, S.REFUNDED):
         order.fingerprint = None  # It is not needed any more.
+
+
+def reopen(order: Order) -> None:
+    """The file that was paid for is tried again, so the money is not returned yet."""
+    if order.status != S.REFUND_PENDING or order.paid_at is None:
+        raise TransitionError(f"{order.status} cannot be opened again")
+    order.status = S.PAID

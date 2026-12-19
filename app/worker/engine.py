@@ -75,7 +75,8 @@ def _read_result(folder: Path) -> EngineResult:
     if "error" in result:
         if "detail" in result:
             logger.error("The check process failed: %s", result["detail"])
-        return EngineResult(error=result["error"])
+        detail = result.get("detail")
+        return EngineResult(error=result["error"], detail=detail[:200] if detail else None)
     if "fixed_count" in result:
         return EngineResult(
             fixed=(folder / "fixed.docx").read_bytes(),

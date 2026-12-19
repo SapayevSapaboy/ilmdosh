@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Yangi shablon{% endblock %}
+{% block content %}
+<a class="back" href="/admin/templates">← Shablonlar</a>
+<h1>{% if known %}Yangi shablon: {{ known.university.name if known.university else "umumiy talab" }}{% else %}Yangi OTM{% endif %}</h1>
+{% if problem %}<p class="note bad" role="alert">{{ t("refused." ~ problem) }}</p>{% endif %}
+<form method="post" action="/admin/templates/new">
+  {{ m.csrf(user) }}
+  {% if known %}{{ m.hidden("university_id", known.id) }}{% else %}
+  <fieldset><legend>OTM</legend>
+    <p><label><span>To'liq rasmiy nomi</span><input name="name" value="{{ data.name }}" maxlength="300" required{{ m.invalid(problems, "name") }}>{{ m.problem(problems, "name") }}</label></p>
+    <div class="fields">
+      <label><span>Hudud</span><input name="region" value="{{ data.region }}" maxlength="100"{{ m.invalid(problems, "region") }}>{{ m.problem(problems, "region") }}</label>
+      <label><span>Turi</span>
+        <select name="type" required{{ m.invalid(problems, "type") }}>
+          <option value="">tanlang</option>
+          {% for type in types %}<option value="{{ type }}"{% if data.type == type|string %} selected{% endif %}>{{ t("university_type." ~ type) }}</option>{% endfor %}
+        </select>{{ m.problem(problems, "type") }}</label>
+    </div>
+  </fieldset>
+  {% endif %}
+  <fieldset><legend>Shablon</legend>
+    <div class="fields">
+      <label><span>Ish tili</span>
+        <select name="lang"{{ m.invalid(problems, "lang") }}>
+          {% for lang in langs %}<option value="{{ lang }}"{% if data.lang == lang|string %} selected{% endif %}>{{ t("lang." ~ lang) }}</option>{% endfor %}
+        </select>{{ m.problem(problems, "lang") }}</label>
+      {% if not known or known.university %}
+      <label><span>Fakultet</span><input name="faculty" value="{{ data.faculty }}" maxlength="300"{{ m.invalid(problems, "faculty") }}>
+        <small class="muted">Talab butun OTM uchun bo'lsa, bo'sh qoldiring.</small>{{ m.problem(problems, "faculty") }}</label>
+      {% endif %}
+      <label><span>Boshlanishi</span>
+        <select name="copy_from">
+          <option value="">Bo'sh shablon</option>
+          {% for row in rows %}{% for template in row.templates %}
+          <option value="{{ template.id }}"{% if data.copy_from == template.id %} selected{% endif %}>Nusxa: {{ row.university.name if row.university else "Umumiy talab" }}, {{ m.template_name(template) }}</option>
+          {% endfor %}{% endfor %}
+        </select>
+        <small class="muted">Nusxa olsangiz, har qiymatni yangi hujjat bilan solishtiring.</small></label>
+    </div>
+  </fieldset>
+  <button>Davom etish</button>
+</form>
+{% endblock %}

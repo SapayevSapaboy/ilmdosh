@@ -11,6 +11,7 @@ from aiogram.types import CallbackQuery, Message, TelegramObject
 
 from app.bot import keyboards
 from app.i18n import translate
+from app.services.access import AccessService
 from app.services.catalog import CatalogService
 from app.services.checks import CheckService, CheckView
 from app.services.fixes import FixService
@@ -39,6 +40,7 @@ class Services:
     bot_link: str = ""
     # None while there is no key of an AI provider.
     plans: PlanService | None = None
+    access: AccessService | None = None
 
     def price_for(self, view: CheckView) -> int | None:
         """The price of the fixed file, or None when it is not offered to this student."""

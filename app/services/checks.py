@@ -16,9 +16,11 @@ from app.repositories.checks import ACTIVE, CheckRepository
 from app.repositories.orders import WORKING, OrderRepository
 from app.repositories.templates import TemplateRepository
 from app.repositories.users import UserRepository
+from app.services.audit import write_audit
 from app.services.catalog import source_of
 from app.services.limits import DailyLimit, utc_now
 from app.services.order_status import change_status
+from app.services.refused import Refused
 from app.services.reports import SHOWN_PLACES, TemplateSource
 from app.storage import Storage
 from docengine.issues import Issue, Location, Severity
@@ -127,12 +129,20 @@ class CheckService:
                 return False
             if not await self._limit.take(user_id, document.file_key):
                 raise CheckRefused("limit")
-            check.status = CheckStatus.QUEUED
-            check.shown_status = CheckStatus.QUEUED.value
-            check.error = check.started_at = check.finished_at = None
+            _put_back(check)
             check.message_id = message_id
         await self._queue.enqueue(check_id)
         return True
+
+    async def restart(self, check_id: int, actor: str) -> None:
+        """The administrator repeats a failed check. It is not counted in the daily limit."""
+        async with self._sessions.begin() as session:
+            row = await CheckRepository(session).locked(check_id)
+            if row is None or row[0].status != CheckStatus.FAILED:
+                raise Refused("not_failed")
+            _put_back(row[0])
+            write_audit(session, actor, "check.restarted", "check", check_id)
+        await self._queue.enqueue(check_id)
 
     async def view(self, check_id: int, user_id: int | None = None) -> CheckView | None:
         """With user_id given, only a check of that user is found."""
@@ -238,6 +248,11 @@ class CheckService:
                 return False
             await UserRepository(session).save_feedback(user_id, check_id, **values)
             return True
+
+
+def _put_back(check: Check) -> None:
+    check.status, check.shown_status = CheckStatus.QUEUED, CheckStatus.QUEUED.value
+    check.error = check.error_detail = check.started_at = check.finished_at = None
 
 
 def to_row(issue: Issue) -> IssueRow:

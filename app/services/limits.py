@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from app.repositories.limits import LimitRepository
@@ -11,6 +11,15 @@ ATTEMPTS_PER_DAY = 8
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def today() -> date:
+    """The calendar day in Tashkent."""
+    return utc_now().astimezone(TASHKENT).date()
+
+
+def day_start(day: date) -> datetime:
+    return datetime.combine(day, time(), TASHKENT)
 
 
 class DailyLimit:

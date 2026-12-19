@@ -74,6 +74,20 @@ To'liq jadval: `app/services/order_status.py`. Undan tashqari o'tish `Transition
 
 9-bosqichda: `/payments/payme` ga faqat Payme manzillaridan (185.234.113.1-15) ruxsat beriladi, HTTPS qo'yiladi.
 
+## Boshqaruv paneli
+
+`app/api/admin` (FastAPI, Jinja2, HTMX) -> `app/services/admin` -> `app/repositories/panel.py`. Alohida frontend yo'q, HTMX fayli `static/` ichida, tashqi manzildan hech narsa yuklanmaydi. Panel Telegram'ga murojaat qilmaydi: talabaga xabarlar `notices` orqali botdan ketadi. Panel fayllarni ochib tahlil qilmaydi, sinov fayllarini ham worker tekshiradi.
+
+- **Kirish.** Parol (scrypt) va TOTP, har kod bir marta ishlaydi. Login, manzil va ikkalasi bo'yicha urinishlar Redis'da cheklanadi. Seans Redis'da, tokenning o'zi emas, hash'i turadi; parol almashsa yoki hisob yopilsa, seans tugaydi. Har formada CSRF belgisi bor, boshqa saytdan kelgan so'rov tanasi o'qilmasdan rad etiladi.
+- **Forma.** `template_form.py` formani `TemplateConfig` dan tuzadi. Yangi talab maydoni qo'shilsa, faqat `locales/admin.json` ga nomi yoziladi.
+- **Versiyalar.** Tasdiqlangan versiya tahrirlansa, yangi qoralama ochiladi. Saqlash va tasdiqlash odam ko'rgan holatga bog'langan: shablon orada o'zgargan bo'lsa, amal rad etiladi.
+- **Sinov.** `template_trials` talabalar ishidan alohida. Namuna tekshiruvdan keyin, hisobot bir kundan keyin o'chiriladi.
+- **Qayta boshlash.** To'langan ish qayta boshlansa, buyurtma `refund_pending` dan `paid` ga qaytadi (`order_status.reopen`) va qaytarish xabari bekor bo'ladi. Pul qaytarilgan bo'lsa, buning iloji yo'q.
+- **Talaba fayli.** `file_access` ga talaba botda ruxsat beradi. `AccessService.open` faylni berishdan oldin `audit_log` ga yozadi. Rad etilgan ish uchun qayta so'ralmaydi.
+- **Statistika.** Ishlar 14 kunda o'chgani uchun tekshiruvlar soni `daily_checks` da kun va shablon bo'yicha yuritiladi, unda shaxsiy ma'lumot yo'q.
+
+9-bosqichda: TOTP kalitlari bazada ochiq turadi, ular shifrlanadi. Panel proksi ortiga qo'yilganda, uvicorn haqiqiy manzilni olishi kerak, aks holda urinishlar cheklovi hammaga umumiy bo'ladi.
+
 ## Reja oqimi
 
 Bot -> `app/services/plans` -> AI provayderi. Worker qatnashmaydi. Bu oqim `documents` va S3 ga murojaat qilmaydi, shuning uchun dissertatsiya fayli AI ga tusha olmaydi.

@@ -1,0 +1,52 @@
+{% macro csrf(user) %}<input type="hidden" name="csrf" value="{{ user.csrf }}">{% endmacro %}
+
+{% macro hidden(name, value) %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endmacro %}
+
+{% macro sure(text) %}
+<label class="check"><input type="checkbox" name="sure" value="yes" required><span>{{ text }}</span></label>
+{% endmacro %}
+
+{% macro tag(prefix, status) %}
+{% set colors = {"approved": "good", "done": "good", "delivered": "good", "paid": "good", "allowed": "good",
+  "failed": "bad", "refund_pending": "bad", "denied": "bad", "rejected": "bad",
+  "draft": "wait", "new": "wait", "review": "wait", "asked": "wait", "running": "wait", "queued": "wait", "in_progress": "wait"} %}
+<span class="tag {{ colors.get(status|string, "") }}">{{ t(prefix ~ "." ~ status) }}</span>
+{% endmacro %}
+
+{% macro problem(problems, name) %}
+{% if name in problems %}<span class="problem" id="problem-{{ name }}">{{ t("problem." ~ problems[name]) }}</span>{% endif %}
+{% endmacro %}
+
+{% macro invalid(problems, name) %}{% if name in problems %} aria-invalid="true" aria-describedby="problem-{{ name }}"{% endif %}{% endmacro %}
+
+{% macro pages(page, more, query="") %}
+{% if page > 1 or more %}
+<p>
+  {% if page > 1 %}<a href="?{{ query }}&amp;page={{ page - 1 }}">← Oldingi</a>{% endif %}
+  <span class="muted">{{ page }}-sahifa</span>
+  {% if more %}<a href="?{{ query }}&amp;page={{ page + 1 }}">Keyingi →</a>{% endif %}
+</p>
+{% endif %}
+{% endmacro %}
+
+{% macro template_name(template) %}{{ template.faculty or "Barcha fakultetlar" }}, {{ t("lang." ~ template.lang) }}{% endmacro %}
+
+{% macro input(field, name, label, values, problems, required=False) %}
+{% set value = (values.get(name) or [""])[0] %}
+<label>
+  <span>{{ label }}</span>
+  {% if field.kind in ("choice", "flag") %}
+  <select name="{{ name }}"{{ invalid(problems, name) }}>
+    {% if not required %}<option value="">ko'rsatilmagan</option>{% endif %}
+    {% for item in field.options %}
+    <option value="{{ item }}"{% if value == item|string %} selected{% endif %}>{{ option(item|string) }}</option>
+    {% endfor %}
+  </select>
+  {% else %}
+  <input name="{{ name }}" value="{{ value }}"{% if field.kind == "number" %} inputmode="decimal"{% endif %} autocomplete="off"{{ invalid(problems, name) }}>
+  {% endif %}
+  {% set help = hint(name) if field.kind == "text" else None %}
+  {% if help %}<small class="muted">{{ help }}</small>{% endif %}
+  {{ problem(problems, name) }}
+</label>
+{% endmacro %}

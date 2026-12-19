@@ -1,0 +1,9 @@
+{% if not row.restartable %}<span class="muted">mumkin emas</span>
+{% elif row.is_first and not user.is_admin %}<span class="muted">faqat admin</span>
+{% else %}
+<form method="post" action="/admin/{{ "checks" if row.kind == "check" else "fixes" }}/{{ row.id }}/restart">
+  {{ m.csrf(user) }}{{ m.hidden("document_id", row.document_id) }}
+  {% if row.is_first %}{{ m.hidden("first", "yes") }}{{ m.sure("Pul hali qaytarilmagan") }}{% endif %}
+  <button class="plain">Qayta boshlash</button>
+</form>
+{% endif %}

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Amallar jurnali{% endblock %}
+{% block content %}
+<h1>Amallar jurnali</h1>
+{% if rows %}
+<div class="table"><table>
+  <thead><tr><th>Vaqt</th><th>Kim</th><th>Amal</th><th>Nima</th></tr></thead>
+  <tbody>{% for row in rows %}<tr><td>{{ row.created_at|time }}</td><td>{{ row.actor }}</td><td>{{ action_text(row.action) }}</td><td>{{ t("object." ~ row.object_type) }} №{{ row.object_id }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p>Yozuv yo'q.</p>{% endif %}
+{{ m.pages(page, more) }}
+{% endblock %}

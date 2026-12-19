@@ -36,6 +36,8 @@ class Check(CreatedAtMixin, Base):
     finished_at: Mapped[datetime | None]
     # Error code only, never dissertation text.
     error: Mapped[str | None] = mapped_column(String(500))
+    # The type and the place of an internal error.
+    error_detail: Mapped[str | None] = mapped_column(String(200))
     page_count: Mapped[int | None]
     report_key: Mapped[str | None] = mapped_column(String(300))
     # An old DOC file was converted before the check.

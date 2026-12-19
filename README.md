@@ -36,6 +36,31 @@ Fayl nomi: `<otm>.<til>.yaml`, til: `uz-latn`, `uz-cyrl`, `ru`, `kaa` yoki `en`.
 
 `ADMIN_TELEGRAM_ID` ga o'z raqamli ID'ingizni yozsangiz, yangi OTM so'rovlari botdan sizga keladi. `.env` o'zgargach: `docker compose up -d --wait`.
 
+## Boshqaruv paneli
+
+Manzil: http://localhost:8000/admin. Hisob faqat server buyrug'i bilan ochiladi. Buyruq parol so'raydi va QR kod chiqaradi, uni telefondagi Google Authenticator yoki shunga o'xshash ilovada skanerlang:
+
+```powershell
+docker compose exec api python -m app.create_admin ali --role admin
+docker compose exec api python -m app.create_admin ali --reset      # parol yoki telefon almashsa
+docker compose exec api python -m app.create_admin ali --disable    # hisobni yopish
+```
+
+| Ish | operator | admin |
+|---|---|---|
+| OTM qo'shish, shablon qoralamasi, sinov fayli | ha | ha |
+| So'rovlar, buyurtma va xatolarni ko'rish, tekshiruvni qayta boshlash | ha | ha |
+| Talabadan faylni ochishga ruxsat so'rash | ha | ha |
+| Shablonni tasdiqlash, OTM ma'lumotini o'zgartirish | yo'q | ha |
+| Pul qaytarilganini belgilash, to'langan ishni qayta boshlash, fayl bo'yicha qaror | yo'q | ha |
+| Statistika va amallar jurnali | yo'q | ha |
+
+**Yangi OTM qo'shish.** "Shablonlar" > "Yangi OTM qo'shish", talab hujjatidagi qiymatlarni kiriting, hujjatda yo'qlarini bo'sh qoldiring. Keyin namuna faylda tekshirib ko'ring va tasdiqlang. OTM so'rovdan kelgan bo'lsa, so'rov sahifasida "Bajarildi" ni bossangiz, bot talabaga aytadi.
+
+**Talaba fayli** faqat u botda ruxsat bergach ochiladi. Ruxsat 3 kun amal qiladi, talaba uni bekor qila oladi, har ochish jurnalga yoziladi.
+
+Panelni hozircha internetga ochmang: HTTPS va server himoyasi 9-bosqichda qo'yiladi.
+
 ## To'lov
 
 Narx va muddatlar `tariffs.yaml` da, kalitlar faqat `.env` da. O'zgartirgach: `docker compose up -d --build --wait`.
@@ -64,11 +89,7 @@ docker compose exec bot python -m app.simulate_payment 1 --provider click --canc
 
 **Pul qaytarish.** Dastur pulni o'zi qaytarmaydi. Administratorga xabar keladi, u pulni provayder kabinetida qaytaradi va "Pulni qaytardim" tugmasini bosadi. Provayder qaytarish haqida o'zi xabar yuborsa, holat avtomatik yangilanadi. Click to'lovni faqat joriy hisobot oyida bekor qiladi.
 
-Kutilayotgan qaytarishlar:
-
-```powershell
-docker compose exec postgres psql -U ilmdosh -c "SELECT order_id, provider, transaction_id, reference, amount FROM payments WHERE status = 'refund_pending'"
-```
+Kutilayotgan qaytarishlar panelda: "Buyurtmalar", holat "qaytarish kutayotgan to'lovi bor".
 
 ## Reja yordamchisi
 
@@ -95,11 +116,7 @@ docker compose run --rm --no-deps migrate python -m app.check_refusals --show --
 docker compose run --rm --build -e TEST_LIVE=1 test pytest -p no:cacheprovider tests/test_plans.py -k live
 ```
 
-**Xarajat:**
-
-```powershell
-docker compose exec postgres psql -U ilmdosh -c "SELECT created_at::date AS kun, count(*) AS murojaat, count(DISTINCT user_id) AS talaba, sum(cost_usd) AS dollar FROM ai_calls GROUP BY 1 ORDER BY 1"
-```
+**Xarajat** panelda, "Statistika" bo'limida.
 
 ## Javoblar statistikasi
 
@@ -107,7 +124,6 @@ Hisobot ostidagi ikki savolga javoblar, har bir talaba bir marta sanaladi:
 
 ```powershell
 docker compose exec postgres psql -U ilmdosh -c "SELECT count(DISTINCT user_id) AS javob_bergan, count(DISTINCT user_id) FILTER (WHERE useful) AS foydali, count(DISTINCT user_id) FILTER (WHERE would_buy) AS olardi FROM feedback"
-docker compose exec postgres psql -U ilmdosh -c "SELECT id, university_name, file_key IS NOT NULL AS hujjat_bor, created_at FROM template_requests ORDER BY id"
 ```
 
 ## Namunalarni tekshirish

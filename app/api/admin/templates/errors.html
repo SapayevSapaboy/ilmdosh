@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Xatolar{% endblock %}
+{% block content %}
+<h1>Xatolar</h1>
+<nav class="tabs" aria-label="Turi">{% for item in filters %}<a href="?kind={{ item }}"{% if item == kind %} aria-current="page"{% endif %}>{{ t("error_filter." ~ item) }}</a>{% endfor %}</nav>
+<p class="muted">{{ t("error_note." ~ kind) }}</p>
+{% if rows %}
+<div class="table"><table>
+  <thead><tr><th>Vaqt</th><th>Nima</th><th>Sabab</th><th>Dasturdagi joyi</th><th>Qayta ishga tushirish</th></tr></thead>
+  <tbody>{% for row in rows %}
+    <tr>
+      <td>{{ row.moment|time }}</td>
+      <td>{{ "Tekshiruv" if row.kind == "check" else "Tuzatish" }} №{{ row.id }}<br><a href="/admin/documents/{{ row.document_id }}">Ish №{{ row.document_id }}</a>{% if row.order_id %}, <a href="/admin/orders/{{ row.order_id }}">buyurtma №{{ row.order_id }}</a>{% endif %}</td>
+      <td>{% if row.error %}{{ error_text(row.error) }}{% else %}{{ m.tag("fix_status", row.status) }}{% endif %}</td>
+      <td class="small">{{ row.detail or "—" }}</td>
+      <td>{% include "_restart.html" %}</td>
+    </tr>
+  {% endfor %}</tbody>
+</table></div>
+{% else %}<p>Bunday xato yo'q.</p>{% endif %}
+{% endblock %}
