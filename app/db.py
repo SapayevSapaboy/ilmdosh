@@ -24,7 +24,7 @@ def create_sessions(engine: AsyncEngine) -> Sessions:
 @asynccontextmanager
 async def transaction(url: URL) -> AsyncIterator[AsyncSession]:
     """One-off transaction for command line jobs."""
-    engine = create_async_engine(url)
+    engine = create_engine(url)
     try:
         async with AsyncSession(engine, expire_on_commit=False) as session, session.begin():
             yield session

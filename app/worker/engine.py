@@ -1,58 +1,50 @@
+"""Sends a file to the engine container and reads what it has found."""
+
 import asyncio
 import json
 import logging
-import os
-import sys
-import tempfile
 from dataclasses import asdict
-from pathlib import Path
 
+from app.engine.server import JOB, RESULT
+from app.engine.wire import HEADER_BYTES, WireError, receive, send
 from app.services.processing import EngineJob, EngineResult
 from docengine.issues import Issue, Location, Severity
 
 logger = logging.getLogger(__name__)
 
-STOP_SECONDS = 10
-ROOT = Path(__file__).resolve().parent.parent.parent
+# The engine needs some time to start again after an update or a crash.
+CONNECT_SECONDS = 60
 
 
-async def run_engine(job: EngineJob) -> EngineResult:
-    """Check the file in a separate process, which really stops when this task is cancelled."""
-    with tempfile.TemporaryDirectory(prefix="ilmdosh-check-") as name:
-        folder = Path(name)
-        await asyncio.to_thread(_write_job, folder, job)
-        # The environment of the worker holds passwords, so only these names are passed on.
-        env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG") if key in os.environ}
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "app.worker.check_file",
-            name,
-            cwd=ROOT,
-            env=env | {"TMPDIR": name},
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
+class RemoteEngine:
+    """Cancelling a call closes the connection, and the engine stops the work."""
+
+    def __init__(self, host: str, port: int, connect_seconds: float = CONNECT_SECONDS) -> None:
+        self._address = host, port
+        self._connect_seconds = connect_seconds
+
+    async def __call__(self, job: EngineJob) -> EngineResult:
+        reader, writer = await self._connect()
         try:
-            await process.wait()
+            await send(writer, _files(job), JOB)
+            return _result(await receive(reader, RESULT))
+        except (WireError, ConnectionError):
+            # Out of memory or out of time: the file is too heavy.
+            logger.error("The engine has not finished a file")
+            return EngineResult(error="internal")
         finally:
-            if process.returncode is None:
-                await asyncio.shield(_stop(process))
-        return await asyncio.to_thread(_read_result, folder)
+            writer.close()
+
+    async def _connect(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        async with asyncio.timeout(self._connect_seconds):
+            while True:
+                try:
+                    return await asyncio.open_connection(*self._address, limit=HEADER_BYTES)
+                except OSError:
+                    await asyncio.sleep(1)
 
 
-async def _stop(process: asyncio.subprocess.Process) -> None:
-    process.terminate()
-    try:
-        async with asyncio.timeout(STOP_SECONDS):
-            await process.wait()
-    except TimeoutError:
-        process.kill()
-        await process.wait()
-
-
-def _write_job(folder: Path, job: EngineJob) -> None:
+def _files(job: EngineJob) -> dict[str, bytes]:
     source = asdict(job.source)
     source["date"] = job.source.date.isoformat() if job.source.date else None
     body = {
@@ -62,32 +54,26 @@ def _write_job(folder: Path, job: EngineJob) -> None:
         "fix": job.fix,
         "fingerprint": job.fingerprint,
     }
-    (folder / "job.json").write_text(json.dumps(body), encoding="utf-8")
-    (folder / "source").write_bytes(job.data)
+    return {"job.json": json.dumps(body).encode(), "source": job.data}
 
 
-def _read_result(folder: Path) -> EngineResult:
-    try:
-        result = json.loads((folder / "result.json").read_text(encoding="utf-8"))
-    except FileNotFoundError:
+def _result(files: dict[str, bytes]) -> EngineResult:
+    if "result.json" not in files:
         logger.error("The check process died without a result")
         return EngineResult(error="internal")
+    result = json.loads(files["result.json"])
     if "error" in result:
         if "detail" in result:
             logger.error("The check process failed: %s", result["detail"])
         detail = result.get("detail")
         return EngineResult(error=result["error"], detail=detail[:200] if detail else None)
     if "fixed_count" in result:
-        return EngineResult(
-            fixed=(folder / "fixed.docx").read_bytes(),
-            changes=(folder / "changes.docx").read_bytes(),
-            **result,
-        )
+        return EngineResult(fixed=files["fixed.docx"], changes=files["changes.docx"], **result)
     return EngineResult(
         issues=[_issue(issue) for issue in result["issues"]],
         page_count=result["page_count"],
         converted=result["converted"],
-        report=(folder / "report.pdf").read_bytes(),
+        report=files["report.pdf"],
     )
 
 

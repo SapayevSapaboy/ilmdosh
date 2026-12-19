@@ -319,7 +319,8 @@ async def test_state_survives_a_restart(database, dispatcher):
     settings = load_settings()
 
     def storage():
-        redis = Redis(host=settings.redis_host, port=settings.redis_port, db=14)
+        password = settings.redis_password.get_secret_value()
+        redis = Redis(host=settings.redis_host, port=settings.redis_port, password=password, db=14)
         return RedisStorage(redis)
 
     async with world(database) as w:

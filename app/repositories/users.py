@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +30,14 @@ class UserRepository:
         query = select(func.count()).select_from(TemplateRequest)
         query = query.where(TemplateRequest.user_id == user_id, TemplateRequest.created_at >= since)
         return await self._session.scalar(query) or 0
+
+    async def outdated_requests(self, closed: datetime, sent: datetime) -> list[TemplateRequest]:
+        """Requests with a document, closed or sent before the given moments."""
+        query = select(TemplateRequest).where(
+            TemplateRequest.file_key.is_not(None),
+            or_(TemplateRequest.closed_at < closed, TemplateRequest.created_at < sent),
+        )
+        return list(await self._session.scalars(query.with_for_update()))
 
     async def save_feedback(self, user_id: int, check_id: int, **values) -> None:
         statement = insert(Feedback).values(user_id=user_id, check_id=check_id, **values)

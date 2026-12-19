@@ -12,6 +12,7 @@ from getpass import getpass
 import segno
 
 from app.config import get_settings
+from app.crypto import panel_cipher
 from app.db import create_engine, create_sessions
 from app.i18n import label
 from app.models.enums import AdminRole
@@ -51,9 +52,11 @@ def connect_phone(login: str) -> str | None:
 
 
 async def run(args: argparse.Namespace) -> int:
-    engine = create_engine(get_settings().database_url)
+    settings = get_settings()
+    engine = create_engine(settings.database_url)
     try:
-        editor, login = AccountEditor(create_sessions(engine)), args.login.lower()
+        editor = AccountEditor(create_sessions(engine), panel_cipher(settings))
+        login = args.login.lower()
         if not LOGIN.fullmatch(login):
             say("login_rule")
             return 1

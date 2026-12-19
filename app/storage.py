@@ -4,6 +4,7 @@ import aioboto3
 from botocore.config import Config
 
 from app.config import Settings
+from app.crypto import Cipher, cipher_of
 
 
 def s3_client(settings: Settings):
@@ -46,3 +47,28 @@ class S3Storage:
         async with s3_client(self._settings) as s3:
             for key in keys:
                 await s3.delete_object(Bucket=self._bucket, Key=key)
+
+
+class EncryptedStorage:
+    """The storage sees neither the words nor the kind of a file."""
+
+    def __init__(self, storage: Storage, cipher: Cipher) -> None:
+        self._storage = storage
+        self._cipher = cipher
+
+    async def put(self, key: str, data: bytes) -> None:
+        await self._storage.put(key, self._cipher.encrypt(data, key))
+
+    async def get(self, key: str) -> bytes:
+        return self._cipher.decrypt(await self._storage.get(key), key)
+
+    async def delete(self, *keys: str) -> None:
+        await self._storage.delete(*keys)
+
+
+def file_cipher(settings: Settings) -> Cipher:
+    return cipher_of(settings, "files")
+
+
+def open_storage(settings: Settings) -> EncryptedStorage:
+    return EncryptedStorage(S3Storage(settings), file_cipher(settings))

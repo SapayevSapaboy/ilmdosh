@@ -1,5 +1,6 @@
 """University, faculty, language of the work, then the file."""
 
+import asyncio
 import io
 import logging
 
@@ -29,6 +30,8 @@ router = Router()
 # The limit of the Bot API for files that a bot can download.
 MAX_FILE_BYTES = 20 * 1024 * 1024
 DOWNLOAD_SECONDS = 180
+# Files are held in memory while they arrive.
+_downloads = asyncio.Semaphore(10)
 
 
 class CheckFlow(StatesGroup):
@@ -38,7 +41,8 @@ class CheckFlow(StatesGroup):
 
 async def download(bot: Bot, document: Document) -> bytes:
     buffer = io.BytesIO()
-    await bot.download(document, destination=buffer, timeout=DOWNLOAD_SECONDS)
+    async with _downloads:
+        await bot.download(document, destination=buffer, timeout=DOWNLOAD_SECONDS)
     return buffer.getvalue()
 
 

@@ -10,11 +10,12 @@ app/
   repositories/  baza so'rovlari
   models/        SQLAlchemy modellari
   worker/        arq vazifalari, services ni chaqiradi
+  engine/        talaba faylini ochadigan alohida konteyner
 docengine/       Word tahlili, tekshiruvi va tuzatishi
 migrations/      Alembic migratsiyalari
 locales/         foydalanuvchi matnlari: uz, ru
 tests/           testlar
-docs/            hujjatlar
+docs/            hujjatlar, server uchun RUNBOOK.md
 ```
 
 ## Bog'liqlik yo'nalishi
@@ -33,13 +34,13 @@ bot, api, worker -> services -> repositories -> models -> PostgreSQL
 
 1. Bot faylni qabul qiladi, hajmi va turini tekshiradi.
 2. Service faylni S3 ga saqlaydi, `documents` va `checks` yozuvini yaratadi, navbatga faqat `check_id` ni qo'yadi.
-3. Worker faylni S3 dan, shablonni bazadan oladi. DOC bo'lsa, LibreOffice orqali DOCX qiladi.
+3. Worker faylni S3 dan, shablonni bazadan oladi va `engine` ga yuboradi. DOC bo'lsa, u LibreOffice orqali DOCX qiladi.
 4. Shablonlar birlashtiriladi: fakultet > OTM > umumiy.
 5. `docengine` xatolar ro'yxatini qaytaradi, natija `issues` ga yoziladi, PDF hisobot S3 ga tushadi.
 6. Bot bazadagi holatni kuzatib, bitta xabarni yangilab turadi va PDF'ni yuboradi (`app/bot/progress.py`). Worker Telegram'ga murojaat qilmaydi.
 7. Worker har yarim soatda muddati o'tgan fayllarni va ularning yozuvlarini o'chiradi. `feedback` javoblari ishga bog'lanmagan holda qoladi.
 
-Har bir fayl worker ichida alohida jarayonda tekshiriladi (`app/worker/check_file.py`). U parollarni ko'rmaydi va 5 daqiqada LibreOffice bilan birga to'xtatiladi. Navbatdan tushib qolgan yoki worker o'chib qolgani uchun tugamagan tekshiruvni `recover` har daqiqada topadi.
+Faylni worker emas, `engine` konteyneri ochadi, har birini alohida jarayonda (`app/engine/check_file.py`). Jarayon 5 daqiqada LibreOffice bilan birga to'xtatiladi. Navbatdan tushib qolgan yoki worker o'chib qolgani uchun tugamagan tekshiruvni `recover` har daqiqada topadi.
 
 Kunlik limit Redis'da fayl kaliti bo'yicha sanaladi, kun Toshkent vaqti bilan almashadi. Natija bermagan tekshiruv limitga qaytariladi.
 
@@ -72,7 +73,7 @@ To'liq jadval: `app/services/order_status.py`. Undan tashqari o'tish `Transition
 - **Xabarlar.** Pul va ko'rik xabarlari `notices` ga o'sha tranzaksiyada yoziladi, bot ularni yuboradi. Administratorga xabar yuborib bo'lmasa, yo'qolmaydi, keyin qayta uriniladi.
 - **O'chirish.** Ish o'chirilsa yoki 14 kun o'tsa, tuzatilgan fayl ham o'chadi. Buyurtma va to'lov yozuvi hisob uchun qoladi.
 
-9-bosqichda: `/payments/payme` ga faqat Payme manzillaridan (185.234.113.1-15) ruxsat beriladi, HTTPS qo'yiladi.
+Serverda `/payments/payme` ga Caddy faqat Payme manzillarini (185.234.113.1-15) kiritadi.
 
 ## Boshqaruv paneli
 
@@ -86,7 +87,7 @@ To'liq jadval: `app/services/order_status.py`. Undan tashqari o'tish `Transition
 - **Talaba fayli.** `file_access` ga talaba botda ruxsat beradi. `AccessService.open` faylni berishdan oldin `audit_log` ga yozadi. Rad etilgan ish uchun qayta so'ralmaydi.
 - **Statistika.** Ishlar 14 kunda o'chgani uchun tekshiruvlar soni `daily_checks` da kun va shablon bo'yicha yuritiladi, unda shaxsiy ma'lumot yo'q.
 
-9-bosqichda: TOTP kalitlari bazada ochiq turadi, ular shifrlanadi. Panel proksi ortiga qo'yilganda, uvicorn haqiqiy manzilni olishi kerak, aks holda urinishlar cheklovi hammaga umumiy bo'ladi.
+TOTP kalitlari bazada shifrlangan. Serverda api haqiqiy manzilni Caddy'dan oladi (`FORWARDED_ALLOW_IPS`), shuning uchun urinishlar cheklovi hammaga umumiy bo'lib qolmaydi.
 
 ## Reja oqimi
 
@@ -105,10 +106,16 @@ Har qadam `plans` jadvalida saqlanadi, talaba istalgan joyidan davom ettiradi. R
 - **Manbalar.** AI faqat kalit so'z beradi. `sources.py` avval OpenAlex, keyin Crossref dan qidiradi. DOI doi.org reyestrida tasdiqlanmasa, manba ko'rsatilmaydi. Katalog javob bermasa, bu "topilmadi" emas, "qidirib bo'lmadi" deb aytiladi.
 - **Fayl.** `docengine/plan_document.py` DOCX ni talabaning OTM shabloni bo'yicha tuzadi. OTM tanlanmagan bo'lsa, umumiy ko'rinishda.
 
-Bot javobni kutib turadi: AI ga 220, manbalarga 50 soniyagacha. 9-bosqichdagi yuklama sinovida bir vaqtda ishlanadigan xabarlar soni (`MAX_UPDATES_AT_ONCE`) shuni hisobga olib tekshiriladi.
+Bot javobni kutib turadi: AI ga 220, manbalarga 50 soniyagacha. Shuning uchun bir vaqtda 100 tagacha xabar ishlanadi (`MAX_UPDATES_AT_ONCE`), fayl yuklab olish esa 10 ta bilan cheklangan.
 
 ## Ishonch chegaralari
 
-- Yuklangan fayl ishonchsiz. U faqat worker ichida ochiladi.
-- 9-bosqichda shu worker internetdan uziladi. Shuning uchun Telegram va AI ga chiqadigan vazifalar boshidan unga qo'shilmaydi, ular tarmoqqa chiqadigan alohida jarayonda bajariladi.
+- Yuklangan fayl ishonchsiz. U faqat `engine` ichida ochiladi. Bu konteynerda kalit, baza va internet yo'q, u faqat worker bilan gaplashadi (`app/engine/wire.py`). Worker uning javobiga ham ishonmaydi: fayl nomlari va hajmini tekshiradi.
+- Worker, baza, Redis, MinIO va zaxira internetga chiqmaydi (`inner` tarmog'i). Telegram va AI bilan faqat bot gaplashadi.
+- Konteynerlarda ortiqcha huquq yo'q, dastur root emas va o'z fayllarini o'zgartira olmaydi. Xotira va jarayonlar soni cheklangan.
+- Har xizmat faqat o'ziga kerak kalitlarni oladi (`docker-compose.yml`). MinIO'ning bosh hisobi dasturga berilmaydi.
+- **Shifrlash.** `app/crypto.py`, AES-256-GCM. Fayllar, zaxira va TOTP uchun `ENCRYPTION_KEY` dan alohida kalitlar chiqariladi. Shifr fayl nomiga bog'langan, shuning uchun fayllarni o'zaro almashtirib bo'lmaydi.
+- **Saqlash muddati.** Ish 14 kun, sinov 1 kun, talab hujjati so'rov yopilgach 30 kun, ko'pi bilan 180 kun. Worker'ning `purge` vazifasi har yarim soatda o'chiradi. Bazada yozuvi yo'q faylni MinIO qoidasi biroz keyinroq o'chiradi.
+- **Xatolar.** Har xizmat xato turi va kod qatorini Redis'ga qo'yadi, bot ularni Sentry'ga yuboradi (`app/errors.py`). Kutubxona xatolarining matni logga ham, Sentry'ga ham tushmaydi.
+- **Zaxira.** `app/backup.py` har kecha soat 3 da bazadan nusxa oladi, uni vaqtinchalik bazaga tiklab solishtiradi.
 - PostgreSQL shablon, holat va natijani, S3 fayllarni, Redis navbat, FSM va kunlik limitni saqlaydi.

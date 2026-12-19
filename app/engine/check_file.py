@@ -1,4 +1,4 @@
-"""Checks or fixes one untrusted file in its own process: python -m app.worker.check_file <folder>
+"""Checks or fixes one untrusted file in its own process: python -m app.engine.check_file <folder>
 
 The process gets no secrets: only the file, the template and the language of the report.
 """

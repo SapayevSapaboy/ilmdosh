@@ -352,7 +352,7 @@
   "bot.kept": "Ish o'z joyida qoldi.",
   "bot.deleted": "Fayl va hisobot o'chirildi. Chatdagi xabarlar sizda qoladi, ularni Telegram'da o'zingiz o'chirishingiz mumkin.",
   "bot.request_name": "OTMingizning to'liq nomini yozing.",
-  "bot.request_file": "Rasmiylashtirish talabi yozilgan hujjatni yuboring: PDF, DOC yoki DOCX, 20 MB gacha. Uni kafedradan yoki OTM saytidan olish mumkin.\n\nDiqqat: bu yerga dissertatsiyangizni emas, talab hujjatini yuboring.",
+  "bot.request_file": "Rasmiylashtirish talabi yozilgan hujjatni yuboring: PDF, DOC yoki DOCX, 20 MB gacha. Uni kafedradan yoki OTM saytidan olish mumkin.\n\nDiqqat: bu yerga dissertatsiyangizni emas, talab hujjatini yuboring. So'rov yopilgach, hujjat 30 kunda, ko'pi bilan 180 kunda o'chiriladi.",
   "bot.request_accepted": "So'rovingiz qabul qilindi (№{number}). Talabni ko'rib chiqib, OTMingizni qo'shishga harakat qilamiz.\n\nShu paytgacha umumiy tekshiruvdan foydalanishingiz mumkin. ⚠️ U OTMingiz talabi emas: shrift, hoshiya va hajmni tekshirmaydi.",
   "bot.request_limit": "Bugun yetarlicha so'rov yubordingiz, ularni ko'rib chiqamiz. Hozircha umumiy tekshiruvdan foydalanishingiz mumkin.",
 

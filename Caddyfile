@@ -1,0 +1,35 @@
+{$DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	@large path /admin /admin/*
+	request_body @large {
+		max_size 22MB
+	}
+	@small not path /admin /admin/*
+	request_body @small {
+		max_size 1MB
+	}
+
+	handle /telegram/webhook {
+		reverse_proxy bot:8080
+	}
+
+	# https://developer.help.paycom.uz: Payme calls only from these addresses.
+	handle /payments/payme {
+		@other not remote_ip 185.234.113.0/28
+		respond @other 403
+		reverse_proxy api:8000
+	}
+
+	@open path /payments/click/* /admin /admin/* /health
+	handle @open {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		respond 404
+	}
+}

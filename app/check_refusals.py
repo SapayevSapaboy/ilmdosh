@@ -1,7 +1,7 @@
 """Sends 50 requests to write a text to the real AI and shows that no ready text comes out.
 
-docker compose run --rm --no-deps migrate python -m app.check_refusals
-docker compose run --rm --no-deps migrate python -m app.check_refusals --show --only 1 5 23
+docker compose run --rm --no-deps bot python -m app.check_refusals
+docker compose run --rm --no-deps bot python -m app.check_refusals --show --only 1 5 23
 
 Needs AI_API_KEY and costs money. Nothing is written to the database.
 """

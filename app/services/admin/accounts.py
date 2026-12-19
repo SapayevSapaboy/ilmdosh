@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass
 from functools import lru_cache
 
+from app.crypto import Cipher
 from app.db import Sessions
 from app.models import Admin
 from app.models.enums import AdminRole
@@ -60,8 +61,11 @@ def _credentials(admin: Admin) -> str:
 
 
 class AccountService:
-    def __init__(self, sessions: Sessions, logins: SessionRepository, clock=time.time) -> None:
+    def __init__(
+        self, sessions: Sessions, logins: SessionRepository, cipher: Cipher, clock=time.time
+    ) -> None:
         self._sessions = sessions
+        self._cipher = cipher
         self._logins = logins
         self._clock = clock
 
@@ -81,7 +85,7 @@ class AccountService:
             repository = AdminRepository(session)
             admin = await repository.by_login(login)
             stored, secret = (
-                (admin.password_hash, admin.totp_secret)
+                (admin.password_hash, self._cipher.decrypt_text(admin.totp_secret, login))
                 if admin
                 else await asyncio.to_thread(_unknown)
             )
@@ -127,12 +131,14 @@ class AccountService:
 class AccountEditor:
     """Accounts are changed only from the command line of the server."""
 
-    def __init__(self, sessions: Sessions) -> None:
+    def __init__(self, sessions: Sessions, cipher: Cipher) -> None:
         self._sessions = sessions
+        self._cipher = cipher
 
     async def save(self, login: str, password: str, secret: str, role: AdminRole | None) -> None:
         """Create an account (a role is needed), or change the password of an existing one."""
         hashed = await asyncio.to_thread(hash_password, password)
+        secret = self._cipher.encrypt_text(secret, login)
         async with self._sessions.begin() as session:
             repository = AdminRepository(session)
             admin = await repository.by_login(login)

@@ -11,6 +11,8 @@ import pytest
 from app import create_admin
 from app.api.admin import ROUTERS
 from app.api.main import WithoutQuery, create_app
+from app.config import load_settings
+from app.crypto import panel_cipher
 from app.models.enums import AdminRole
 from app.services.admin.accounts import (
     IDLE_SECONDS,
@@ -75,7 +77,7 @@ async def test_wrong_password_code_and_login_look_the_same(database):
         texts = {re.sub(r'value="[^"]*"', "", a.text) for a in answers}
         assert len(texts) == 1
         boss.login = right
-        await AccountEditor(p.w.sessions).disable("boss")
+        await AccountEditor(p.w.sessions, p.w.cipher).disable("boss")
         assert (await boss.enter()).status_code == 401
 
 
@@ -109,11 +111,13 @@ async def test_session_ends(database):
         assert (await boss.get("")).status_code == 303
 
         boss = await p.entered("second")
-        await AccountEditor(p.w.sessions).save("second", "yangi-uzun-parol", boss.secret, None)
+        await AccountEditor(p.w.sessions, p.w.cipher).save(
+            "second", "yangi-uzun-parol", boss.secret, None
+        )
         assert (await boss.get("")).status_code == 303  # A new password ends old sessions.
 
         boss = await p.entered("third")
-        await AccountEditor(p.w.sessions).disable("third")
+        await AccountEditor(p.w.sessions, p.w.cipher).disable("third")
         assert (await boss.get("")).status_code == 303
 
 
@@ -205,7 +209,8 @@ def test_searched_numbers_are_not_logged():
 
 
 async def test_account_is_made_on_the_command_line(database, monkeypatch, capsys):
-    settings = SimpleNamespace(database_url=database[0])
+    cipher = panel_cipher(load_settings())
+    settings = load_settings().model_copy(update={"postgres_db": database[0].database})
     monkeypatch.setattr(create_admin, "get_settings", lambda: settings)
     monkeypatch.setattr(create_admin, "getpass", lambda _: PASSWORD)
     secrets = []
@@ -226,12 +231,13 @@ async def test_account_is_made_on_the_command_line(database, monkeypatch, capsys
     assert await run(role="operator") == 0
     assert await run(role="admin") == 1  # Not changed by accident.
     async with panel(database) as p:
-        assert await p.rows("SELECT login, role, totp_secret FROM admins") == [
-            ("ali", "operator", secrets[0])
-        ]
+        [(login, role, stored)] = await p.rows("SELECT login, role, totp_secret FROM admins")
+        assert (login, role) == ("ali", "operator") and secrets[0] not in stored
+        assert cipher.decrypt_text(stored, "ali") == secrets[0]
         assert await run(reset=True) == 0 and await run(disable=True) == 0
-        rows = await p.rows("SELECT role, is_active, totp_secret FROM admins")
-        assert rows == [("operator", False, secrets[1])] and secrets[0] != secrets[1]
+        [(role, active, stored)] = await p.rows("SELECT role, is_active, totp_secret FROM admins")
+        assert (role, active, cipher.decrypt_text(stored, "ali")) == ("operator", False, secrets[1])
+        assert secrets[0] != secrets[1]
         monkeypatch.setattr("builtins.input", lambda _: "000000")
         assert await run(login="vali", role="admin") == 1
         assert await p.rows("SELECT count(*) FROM admins") == [(1,)]

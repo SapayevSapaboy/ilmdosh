@@ -35,4 +35,5 @@ class ArqWorkQueue:
 
 
 def redis_settings(settings: Settings) -> RedisSettings:
-    return RedisSettings(host=settings.redis_host, port=settings.redis_port)
+    password = settings.redis_password.get_secret_value()
+    return RedisSettings(host=settings.redis_host, port=settings.redis_port, password=password)

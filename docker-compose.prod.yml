@@ -1,0 +1,40 @@
+# Added on a server: COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml in .env
+
+services:
+  caddy:
+    image: caddy:2.11.9
+    restart: unless-stopped
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: "5" }
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: 256m
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    networks: [outer]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api: { condition: service_healthy }
+
+  api:
+    # Reached only through Caddy, which replaces the address a visitor claims to have.
+    ports: !reset []
+    environment:
+      FORWARDED_ALLOW_IPS: "*"
+
+  bot:
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?set WEBHOOK_SECRET in .env}
+
+volumes:
+  caddy-data:
+  caddy-config:

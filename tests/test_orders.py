@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import text
 
 from app.config import load_settings
+from app.engine import server
 from app.i18n import translate
 from app.models import Order
 from app.models.enums import FixStatus, NoticeKind, OrderStatus
@@ -23,7 +24,7 @@ from app.services.payments import build_providers
 from app.services.processing import EngineJob, EngineResult
 from app.services.reports import TemplateSource
 from app.tariffs import load_tariffs
-from app.worker.engine import run_engine
+from app.worker.engine import _files, _result
 from docengine.fingerprint import SAMPLE_SIZE, fingerprint, similarity
 from docengine.issues import Severity
 from tests.fakes import FIXED, docx, issue, world
@@ -362,8 +363,9 @@ async def test_real_engine_fixes_a_file():
     source = TemplateSource("Test universiteti", "Nizom", date(2025, 1, 1), True)
     job = EngineJob(data, config(), source, "uz", fix=True)
     first, second = await asyncio.gather(
-        run_engine(job), run_engine(replace(job, fingerprint=fingerprint(data)))
+        server.run(_files(job)), server.run(_files(replace(job, fingerprint=fingerprint(data))))
     )
+    first, second = _result(first), _result(second)
     assert first.error is None and first.fixed_count > 0 and first.similarity is None
     assert first.fixed.startswith(b"PK") and first.changes.startswith(b"PK")
     assert first.fingerprint == fingerprint(data)

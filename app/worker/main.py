@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from typing import Any
 
@@ -5,7 +6,8 @@ from arq import cron, func
 
 from app.config import get_settings
 from app.db import create_engine, create_sessions
-from app.logs import log_failure
+from app.errors import collect, keep_shipping
+from app.logs import log_failure, setup_logging
 from app.queue import CHECK_JOB, FIX_JOB, TRIAL_JOB, ArqWorkQueue, redis_settings
 from app.repositories.limits import LimitRepository
 from app.services.checks import CheckService
@@ -14,31 +16,37 @@ from app.services.limits import DailyLimit
 from app.services.orders import OrderService
 from app.services.processing import TIMEOUT_SECONDS, CheckProcessor
 from app.services.trials import TrialProcessor
-from app.storage import S3Storage
+from app.services.users import UserService
+from app.storage import open_storage
 from app.tariffs import load_tariffs
-from app.worker.engine import run_engine
+from app.worker.engine import RemoteEngine
 
 logger = logging.getLogger(__name__)
 
 
 async def startup(ctx: dict[str, Any]) -> None:
     settings = get_settings()
+    setup_logging(settings.log_level)
+    # Otherwise every line of arq is written twice.
+    logging.getLogger("arq").handlers.clear()
     ctx["db"] = create_engine(settings.database_url)
     sessions = create_sessions(ctx["db"])
-    storage, queue = S3Storage(settings), ArqWorkQueue(ctx["redis"])
+    storage, queue = open_storage(settings), ArqWorkQueue(ctx["redis"])
+    engine = RemoteEngine(settings.engine_host, settings.engine_port)
     limit = DailyLimit(LimitRepository(ctx["redis"]))
     ctx["processor"] = CheckProcessor(
-        sessions, storage, queue, limit, run_engine, settings.use_draft_templates
+        sessions, storage, queue, limit, engine, settings.use_draft_templates
     )
-    ctx["fixer"] = FixProcessor(sessions, storage, queue, run_engine, settings.use_draft_templates)
-    ctx["trials"] = TrialProcessor(
-        sessions, storage, queue, run_engine, settings.use_draft_templates
-    )
+    ctx["fixer"] = FixProcessor(sessions, storage, queue, engine, settings.use_draft_templates)
+    ctx["trials"] = TrialProcessor(sessions, storage, queue, engine, settings.use_draft_templates)
     ctx["orders"] = OrderService(sessions, load_tariffs())
     ctx["checks"] = CheckService(sessions, storage, queue, limit)
+    ctx["users"] = UserService(sessions, storage)
+    ctx["shipping"] = asyncio.create_task(keep_shipping(collect("worker"), ctx["redis"]))
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    ctx["shipping"].cancel()
     await ctx["db"].dispose()
 
 
@@ -79,10 +87,10 @@ async def recover(ctx: dict[str, Any]) -> None:
 
 async def purge(ctx: dict[str, Any]) -> None:
     """Delete files whose time is over."""
-    for step in (ctx["checks"].purge, ctx["trials"].purge):
+    for step in (ctx["checks"].purge, ctx["trials"].purge, ctx["users"].purge_requests):
         try:
             if count := await step():
-                logger.info("Deleted %s expired works", count)
+                logger.info("Deleted %s expired works or documents", count)
         except Exception as exc:
             log_failure(logger, "Purge", exc)
 
@@ -111,6 +119,6 @@ class WorkerSettings:
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = redis_settings(get_settings())
-    # LibreOffice needs a lot of memory.
-    max_jobs = 2
+    # LibreOffice needs a lot of memory: the limit of the engine container depends on this.
+    max_jobs = get_settings().worker_jobs
     health_check_interval = 10

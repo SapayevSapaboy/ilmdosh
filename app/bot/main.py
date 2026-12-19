@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import signal
 
 from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.base import BaseEventIsolation, BaseStorage
@@ -12,8 +13,11 @@ from app.bot.context import Services
 from app.bot.handlers import build_router
 from app.bot.heartbeat import beat
 from app.bot.progress import FixNotifier, NoticeNotifier, ProgressNotifier
-from app.config import Settings, get_settings
+from app.bot.webhook import PATH, Webhook, serve
+from app.config import BotSettings, Settings, get_bot_settings
 from app.db import create_engine, create_sessions
+from app.errors import SentrySender, collect, keep_shipping
+from app.logs import setup_logging
 from app.queue import ArqWorkQueue, redis_settings
 from app.repositories.limits import LimitRepository
 from app.services.access import AccessService
@@ -27,14 +31,15 @@ from app.services.orders import OrderService
 from app.services.payments import PaymentService, build_providers
 from app.services.plans import PlanService, build_plans
 from app.services.users import UserService
-from app.storage import S3Storage
+from app.storage import open_storage
 from app.tariffs import load_tariffs
 
 # A dialogue that is left unfinished is forgotten after this time.
 STATE_SECONDS = 14 * 24 * 3600
 # Longer than a download, or an answer of the AI with a search of sources, may take.
 LOCK_SECONDS = 300
-MAX_UPDATES_AT_ONCE = 30
+# A student who waits for the AI takes a place for minutes, and the others must not notice it.
+MAX_UPDATES_AT_ONCE = 100
 
 
 def build_dispatcher(
@@ -58,7 +63,7 @@ def build_assistant(settings: Settings, engine: AsyncEngine) -> PlanService | No
 def build_services(
     settings: Settings, engine: AsyncEngine, redis: ArqRedis, bot_link: str
 ) -> Services:
-    sessions, files, tariffs = create_sessions(engine), S3Storage(settings), load_tariffs()
+    sessions, files, tariffs = create_sessions(engine), open_storage(settings), load_tariffs()
     queue = ArqWorkQueue(redis)
     checks = CheckService(sessions, files, queue, DailyLimit(LimitRepository(redis)))
     payments = PaymentService(sessions, queue, tariffs)
@@ -78,9 +83,27 @@ def build_services(
     )
 
 
+async def receive_updates(bot: Bot, dispatcher: Dispatcher, settings: BotSettings) -> None:
+    if settings.domain is None:
+        # An address that was set before would not let the bot ask for updates.
+        await bot.delete_webhook()
+        await dispatcher.start_polling(bot, tasks_concurrency_limit=MAX_UPDATES_AT_ONCE)
+        return
+    stop, secret = asyncio.Event(), settings.webhook_secret.get_secret_value()
+    for name in (signal.SIGTERM, signal.SIGINT):
+        asyncio.get_running_loop().add_signal_handler(name, stop.set)
+    await bot.set_webhook(
+        f"https://{settings.domain}{PATH}",
+        secret_token=secret,
+        allowed_updates=dispatcher.resolve_used_update_types(),
+    )
+    await serve(Webhook(bot, dispatcher, secret, MAX_UPDATES_AT_ONCE), stop)
+
+
 async def main() -> None:
-    settings = get_settings()
-    logging.basicConfig(level=settings.log_level)
+    settings = get_bot_settings()
+    setup_logging(settings.log_level)
+    errors = collect("bot")
     # Their messages hold full addresses: keywords of a student and keys.
     for name in ("httpx", "httpx2"):
         logging.getLogger(name).setLevel(logging.WARNING)
@@ -101,9 +124,12 @@ async def main() -> None:
                 FixNotifier(bot, services),
                 NoticeNotifier(bot, notices, settings.admin_telegram_id),
             ]
-            tasks = [asyncio.create_task(work) for work in (beat(), *(n.run() for n in notifiers))]
+            works = [beat(), keep_shipping(errors, redis), *(n.run() for n in notifiers)]
+            if settings.sentry_dsn:
+                works.append(SentrySender(settings.sentry_dsn.get_secret_value()).run(redis))
+            tasks = [asyncio.create_task(work) for work in works]
             try:
-                await dispatcher.start_polling(bot, tasks_concurrency_limit=MAX_UPDATES_AT_ONCE)
+                await receive_updates(bot, dispatcher, settings)
             finally:
                 for task in tasks:
                     task.cancel()

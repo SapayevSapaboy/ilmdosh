@@ -15,7 +15,8 @@ class Admin(CreatedAtMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     login: Mapped[str] = mapped_column(String(64), unique=True)
     password_hash: Mapped[str] = mapped_column(String(300))
-    totp_secret: Mapped[str] = mapped_column(String(64))
+    # Encrypted, see app.crypto.
+    totp_secret: Mapped[str] = mapped_column(String(300))
     # The time step of the last used code: a code works once.
     totp_step: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     role: Mapped[AdminRole] = mapped_column(enum_column(AdminRole, "role"))

@@ -22,6 +22,7 @@ from redis.asyncio import Redis
 
 from app.bot.context import Services
 from app.config import load_settings
+from app.crypto import panel_cipher
 from app.db import create_engine, create_sessions
 from app.repositories.limits import LimitRepository
 from app.repositories.templates import TemplateRepository
@@ -125,8 +126,8 @@ class Clock:
 class World:
     """Real database and Redis, everything else is replaced."""
 
-    def __init__(self, sessions, redis) -> None:
-        self.sessions, self.redis = sessions, redis
+    def __init__(self, sessions, redis, cipher) -> None:
+        self.sessions, self.redis, self.cipher = sessions, redis, cipher
         self.storage, self.queue, self.engine = FakeStorage(), FakeQueue(), FakeEngine()
         self.clock = Clock()
         self.limit = DailyLimit(LimitRepository(redis), self.clock)
@@ -196,15 +197,22 @@ class World:
             return template.id
 
 
+def open_redis(settings) -> Redis:
+    """A separate Redis database, so that the running bot is not disturbed."""
+    password = settings.redis_password.get_secret_value()
+    return Redis(
+        host=settings.redis_host, port=settings.redis_port, password=password, db=TEST_REDIS_DB
+    )
+
+
 @asynccontextmanager
 async def world(database):
     settings = load_settings()
     engine = create_engine(database[0])
-    # A separate Redis database, so that the running bot is not disturbed.
-    redis = Redis(host=settings.redis_host, port=settings.redis_port, db=TEST_REDIS_DB)
+    redis = open_redis(settings)
     await redis.flushdb()
     try:
-        yield World(create_sessions(engine), redis)
+        yield World(create_sessions(engine), redis, panel_cipher(settings))
     finally:
         await redis.flushdb()
         await redis.aclose()

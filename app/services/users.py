@@ -9,6 +9,10 @@ from app.services.limits import utc_now
 from app.storage import Storage
 
 REQUESTS_PER_DAY = 3
+# The document of a requirement is deleted this long after the request was closed,
+KEEP_CLOSED = timedelta(days=30)
+# or was sent, even if nobody has answered.
+KEEP_OPEN = timedelta(days=180)
 
 
 @dataclass(frozen=True)
@@ -54,11 +58,27 @@ class UserService:
         self, user_id: int, university: str, data: bytes | None, suffix: str = ""
     ) -> int:
         """Ask the administrator to add a university. Returns the number of the request."""
-        key = None
-        if data is not None:
-            key = f"requests/{uuid.uuid4().hex}{suffix}"
-            await self._storage.put(key, data)
+        key = None if data is None else f"requests/{uuid.uuid4().hex}{suffix}"
+        # The row comes first: a file without a row would never be deleted.
         async with self._sessions.begin() as session:
             request = TemplateRequest(user_id=user_id, university_name=university, file_key=key)
             await UserRepository(session).add_request(request)
-            return request.id
+        if key is not None:
+            try:
+                await self._storage.put(key, data)
+            except BaseException:
+                async with self._sessions.begin() as session:
+                    await session.delete(request)
+                raise
+        return request.id
+
+    async def purge_requests(self) -> int:
+        """Delete old documents of requirements. The requests themselves stay."""
+        now = utc_now()
+        async with self._sessions.begin() as session:
+            repository = UserRepository(session)
+            outdated = await repository.outdated_requests(now - KEEP_CLOSED, now - KEEP_OPEN)
+            for request in outdated:
+                await self._storage.delete(request.file_key)
+                request.file_key = None
+            return len(outdated)

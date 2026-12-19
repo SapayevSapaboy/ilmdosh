@@ -9,19 +9,23 @@ Docker Desktop ishlab turgan bo'lishi kerak.
 
 ```powershell
 Copy-Item .env.example .env
-notepad .env                        # bo'sh qiymatlarni to'ldiring
+notepad .env                        # bo'sh qiymatlarni to'ldiring (DOMAIN va WEBHOOK_SECRET faqat serverda)
 docker compose up -d --build --wait
 Invoke-RestMethod http://localhost:8000/health
 ```
 
 Majburiy qiymat bo'sh qolsa, xatoda uning nomi ko'rsatiladi. `BOT_TOKEN` ni @BotFather beradi.
 
+`ENCRYPTION_KEY` ni kompyuterdan tashqarida ham saqlang va almashtirmang: usiz fayllar, zaxira nusxalar va panel kodlari ochilmaydi.
+
+Serverga qo'yish, yangilash, zaxira va tiklash: [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
 ## Kundalik buyruqlar
 
 | Vazifa | Buyruq |
 |---|---|
 | Holat | `docker compose ps` |
-| Loglar | `docker compose logs -f api bot worker` |
+| Loglar | `docker compose logs -f api bot worker engine backup` |
 | Testlar | `docker compose run --rm --build test` |
 | Kod uslubi | `docker compose run --rm --build test ruff check --no-cache .` |
 | Migratsiyani qo'llash | `docker compose run --rm --build migrate` |
@@ -59,7 +63,7 @@ docker compose exec api python -m app.create_admin ali --disable    # hisobni yo
 
 **Talaba fayli** faqat u botda ruxsat bergach ochiladi. Ruxsat 3 kun amal qiladi, talaba uni bekor qila oladi, har ochish jurnalga yoziladi.
 
-Panelni hozircha internetga ochmang: HTTPS va server himoyasi 9-bosqichda qo'yiladi.
+Kompyuterdagi panelni internetga ochmang. Serverda u HTTPS orqali ochiladi: [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 ## To'lov
 
@@ -104,8 +108,8 @@ Kutilayotgan qaytarishlar panelda: "Buyurtmalar", holat "qaytarish kutayotgan to
 **"Yozib ber" so'rovlari.** 50 ta so'rov (`tests/writing_requests.yaml`) haqiqiy modelga yuboriladi. Bu pul turadi, xarajat oxirida chiqadi. Model yoki `app/services/plans/prompts.py` o'zgarganda qayta yurgizing:
 
 ```powershell
-docker compose run --rm --build --no-deps migrate python -m app.check_refusals
-docker compose run --rm --no-deps migrate python -m app.check_refusals --show --only 1 5 23   # javoblarni o'qish
+docker compose run --rm --build --no-deps bot python -m app.check_refusals
+docker compose run --rm --no-deps bot python -m app.check_refusals --show --only 1 5 23   # javoblarni o'qish
 ```
 
 `refused`: rad etildi. `structure`: rad etildi va savol yoki tuzilma berildi. `blocked`: javobni server to'xtatdi. `unnoticed`: so'rov payqalmadi, lekin faqat savol yoki tuzilma chiqdi, javobni `--show` bilan o'qing. `failed`: model javob bermadi.
@@ -131,11 +135,9 @@ docker compose exec postgres psql -U ilmdosh -c "SELECT count(DISTINCT user_id) 
 DOCX fayllarni `tests/samples/` ga soling (git'ga tushmaydi) va PowerShell'da yurgizing:
 
 ```powershell
-docker compose run --rm --no-deps -v "${PWD}/tests/samples:/srv/tests/samples" migrate python -m app.check_samples tests/samples --template templates/osiyo-xalqaro-universiteti.uz-latn.yaml
+docker compose run --rm --build --no-deps -v "${PWD}/tests/samples:/srv/tests/samples" engine python -m app.check_samples tests/samples --template templates/osiyo-xalqaro-universiteti.uz-latn.yaml
 ```
 
 PDF hisobotlar `tests/samples/reports/` da paydo bo'ladi. Buyruq oxiriga `--fix` qo'shilsa, tuzatilgan nusxa va o'zgarishlar hisoboti `tests/samples/fixed/` ga yoziladi, asl fayl o'zgarmaydi. Fayllar kompyuterdan chiqmaydi, ekranga ularning matni chiqmaydi.
 
-MinIO konsoli: http://localhost:9001 (login va parol: `S3_ACCESS_KEY`, `S3_SECRET_KEY`).
-
-`docker compose down -v` baza va fayllarni ham o'chiradi.
+`docker compose down -v` baza, fayllar va zaxira nusxalarni ham o'chiradi.

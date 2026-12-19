@@ -71,7 +71,9 @@ class PanelWorld:
         self.access = AccessService(w.sessions, w.storage)
         self.app = FastAPI()
         self.app.state.panel = Panel(
-            accounts=AccountService(w.sessions, SessionRepository(redis), lambda: self.now),
+            accounts=AccountService(
+                w.sessions, SessionRepository(redis), w.cipher, lambda: self.now
+            ),
             templates=templates,
             trials=TrialService(w.sessions, w.storage, w.queue),
             requests=RequestPanel(w.sessions, w.storage, templates),
@@ -88,7 +90,9 @@ class PanelWorld:
         """Somebody with an account, who has not entered yet."""
         person = Person(self, login)
         self.people.append(person)
-        await AccountEditor(self.w.sessions).save(login, PASSWORD, person.secret, role)
+        await AccountEditor(self.w.sessions, self.w.cipher).save(
+            login, PASSWORD, person.secret, role
+        )
         return person
 
     async def entered(self, login: str = "boss", role: AdminRole = AdminRole.ADMIN) -> Person:

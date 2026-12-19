@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -11,7 +12,10 @@ from app.api.admin.web import Panel
 from app.api.health import router as health_router
 from app.api.payments import router as payments_router
 from app.config import Settings, get_settings
+from app.crypto import panel_cipher
 from app.db import create_engine, create_sessions
+from app.errors import collect, keep_shipping
+from app.logs import setup_logging
 from app.queue import ArqWorkQueue, redis_settings
 from app.repositories.admins import SessionRepository
 from app.repositories.health import HealthRepository
@@ -27,7 +31,7 @@ from app.services.health import HealthService
 from app.services.limits import DailyLimit
 from app.services.payments import PaymentService, build_providers
 from app.services.trials import TrialService
-from app.storage import S3Storage
+from app.storage import open_storage
 from app.tariffs import load_tariffs
 
 
@@ -44,11 +48,11 @@ class WithoutQuery(logging.Filter):
 def build_panel(
     settings: Settings, engine: AsyncEngine, redis: ArqRedis, payments: PaymentService
 ) -> Panel:
-    sessions, storage, queue = create_sessions(engine), S3Storage(settings), ArqWorkQueue(redis)
+    sessions, storage, queue = create_sessions(engine), open_storage(settings), ArqWorkQueue(redis)
     checks = CheckService(sessions, storage, queue, DailyLimit(LimitRepository(redis)))
     templates = TemplatePanel(sessions, settings.use_draft_templates)
     return Panel(
-        accounts=AccountService(sessions, SessionRepository(redis)),
+        accounts=AccountService(sessions, SessionRepository(redis), panel_cipher(settings)),
         templates=templates,
         trials=TrialService(sessions, storage, queue),
         requests=RequestPanel(sessions, storage, templates),
@@ -66,6 +70,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     engine = create_engine(settings.database_url)
     redis = await create_pool(redis_settings(settings))
+    shipping = asyncio.create_task(keep_shipping(app.state.errors, redis))
     repository = HealthRepository(settings, engine, redis)
     app.state.health_service = HealthService(
         {
@@ -81,16 +86,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        shipping.cancel()
         await redis.aclose()
         await engine.dispose()
 
 
 def create_app() -> FastAPI:
-    logging.basicConfig(level=get_settings().log_level)
+    setup_logging(get_settings().log_level)
     logging.getLogger("uvicorn.access").addFilter(WithoutQuery())
     # The description of the addresses is not published.
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.include_router(health_router)
     app.include_router(payments_router)
     admin.install(app)
+    app.state.errors = collect("api")
     return app
