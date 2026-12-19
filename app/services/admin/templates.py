@@ -278,9 +278,7 @@ class TemplatePanel:
     async def approve(self, template_id: int, state: str, actor: str) -> None:
         """Exactly the version that was shown becomes the one that students are checked against."""
         async with self._sessions.begin() as session:
-            template, university = await self._unchanged(session, template_id, state)
-            if university is None:
-                raise Refused("common_template")
+            template, _ = await self._unchanged(session, template_id, state)
             if template.status != TemplateStatus.DRAFT:
                 raise Refused("not_draft")
             if not template.source_name or template.source_date is None:

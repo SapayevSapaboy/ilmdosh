@@ -95,7 +95,7 @@ async def test_order_is_offered_only_when_something_can_be_fixed(database):
         assert w.orders.offered(view)
         manual = [issue(auto_fixable=False), issue(severity=Severity.INFO)]
         assert not w.orders.offered(replace(view, issues=manual))
-        assert not w.orders.offered(replace(view, source=replace(view.source, common=True)))
+        assert w.orders.offered(replace(view, source=replace(view.source, common=True)))
         assert not w.orders.offered(replace(view, status="failed"))
 
 

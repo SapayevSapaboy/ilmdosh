@@ -162,6 +162,7 @@ def consent(lang: str) -> InlineKeyboardMarkup:
 def universities(found: list[Named], lang: str) -> InlineKeyboardMarkup:
     return _column(
         *(_button(u.name, UniversityButton(id=u.id)) for u in found),
+        _button(translate("button.common_check", lang), UniversityButton(id=0)),
         _button(translate("button.no_university", lang), RequestButton(action="start")),
     )
 

@@ -148,18 +148,15 @@ def _number_row(change: NumberChange, lang: str) -> tuple[str, str, str, str]:
 
 
 def _source_notes(source: TemplateSource, lang: str) -> list[str]:
-    if source.common:
-        return [translate("report.note_common", lang)]
-    return [] if source.approved else [translate("report.note_draft", lang)]
+    notes = [translate("report.note_common", lang)] if source.common else []
+    return notes if source.approved else [*notes, translate("report.note_draft", lang)]
 
 
 def _source_details(source: TemplateSource, lang: str) -> list[tuple[str, str]]:
     def text(key: str) -> str:
         return translate(f"report.{key}", lang)
 
-    if source.common:
-        return [(text("source"), text("common"))]
-    details = [(text("university"), source.university)]
+    details = [(text("university"), text("common") if source.common else source.university)]
     if source.name:
         details.append((text("source"), source.name))
     shown_date = source.date.strftime("%d.%m.%Y") if source.date else text("source_date_unknown")

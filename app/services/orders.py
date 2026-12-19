@@ -71,7 +71,7 @@ class OrderService:
 
     def offered(self, view: CheckView) -> bool:
         """A fixed file is sold only when there is something to fix."""
-        done = view.status == CheckStatus.DONE and not view.source.common
+        done = view.status == CheckStatus.DONE
         return self._tariffs.fix.enabled and done and fixable(view)[0] > 0
 
     async def bought(self, user_id: int) -> set[int]:

@@ -317,14 +317,16 @@ async def test_approval_is_protected(database):
         common = await p.w.add_template(None, approve=False)
         assert "state" not in FormReader((await boss.get(f"/templates/{common}")).text).values
         template = await p.w.add_template("Ikkinchi", approve=False)
-        for template_id, words in ((no_source, "sanasini"), (common, "Umumiy talab")):
-            form = FormReader((await boss.get(f"/templates/{template_id}/edit")).text).values
-            answer = await boss.post(
-                f"/templates/{template_id}/approve", state=form["state"], sure="yes"
-            )
-            assert words in plain(answer)
+        form = FormReader((await boss.get(f"/templates/{no_source}/edit")).text).values
+        answer = await boss.post(f"/templates/{no_source}/approve", state=form["state"], sure="yes")
+        assert "sanasini" in plain(answer)
         assert (await boss.post(f"/templates/{template}/approve")).status_code == 409
         assert {row[0] for row in await p.rows("SELECT status FROM templates")} == {"draft"}
+        # The common requirement is approved like any other.
+        form = FormReader((await boss.get(f"/templates/{common}/edit")).text).values
+        await boss.post(f"/templates/{common}/approve", state=form["state"], sure="yes")
+        rows = await p.rows("SELECT id FROM templates WHERE status = 'approved'")
+        assert rows == [(common,)]
 
 
 async def test_universities_are_not_repeated(database):

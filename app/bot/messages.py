@@ -25,15 +25,14 @@ INCOMPLETE_SHOWN = 8
 
 def source_lines(source: TemplateSource, lang: str) -> list[str]:
     """Which requirements are used, and how far they can be trusted."""
-    if source.common:
-        return [translate("bot.source_common", lang)]
     date = source.date.strftime("%d.%m.%Y") if source.date else None
     details = {
         "report.university": source.university,
         "report.source": source.name,
         "report.source_date": date or translate("report.source_date_unknown", lang),
     }
-    lines = [f"{translate(key, lang)}: {value}" for key, value in details.items() if value]
+    lines = [translate("bot.source_common", lang)] if source.common else []
+    lines += [f"{translate(key, lang)}: {value}" for key, value in details.items() if value]
     if not source.approved:
         lines.append("⚠️ " + translate("report.note_draft", lang))
     return lines

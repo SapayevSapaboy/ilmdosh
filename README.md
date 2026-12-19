@@ -36,7 +36,7 @@ Shablon qoralama bo'lib saqlanadi. Qiymatlarni rasmiy hujjat bilan solishtirib, 
 Fayl nomi: `<otm>.<til>.yaml`, til: `uz-latn`, `uz-cyrl`, `ru`, `kaa` yoki `en`.
 
 `USE_DRAFT_TEMPLATES=true` bo'lsa, OTM shabloni tasdiqlanmaguncha qoralamasi ishlatiladi va talabaga natija dastlabki ekani aytiladi.
-`templates/umumiy.*.yaml` OTMi yo'q talabalar uchun. Ular hech bir OTM talabi emas, shuning uchun `--approve` qilinmaydi.
+`templates/umumiy.*.yaml` barcha OTMlar uchun umumiy talab. OTMning o'z shabloni bo'lmasa, shu ishlatiladi. Bo'lsa, undagi bo'sh maydonlar umumiy talabdan olinadi.
 
 `ADMIN_TELEGRAM_ID` ga o'z raqamli ID'ingizni yozsangiz, yangi OTM so'rovlari botdan sizga keladi. `.env` o'zgargach: `docker compose up -d --wait`.
 

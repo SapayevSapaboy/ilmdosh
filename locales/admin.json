@@ -155,7 +155,6 @@
   "refused.template_exists": "Bu til va fakultet uchun shablon bor. Uni oching va tahrirlang.",
   "refused.university_exists": "Bunday nomli OTM bor. Shablonlar ro'yxatidan toping.",
   "refused.university_fields": "Saqlanmadi: OTM nomi, hududi yoki turi noto'g'ri.",
-  "refused.common_template": "Umumiy talab tasdiqlanmaydi: u hech bir OTMning rasmiy talabi emas.",
   "refused.not_draft": "Faqat qoralama tasdiqlanadi.",
   "refused.no_source": "Avval talab hujjatining nomi va sanasini kiriting.",
   "refused.file_type": "DOCX yoki DOC fayl tanlang.",

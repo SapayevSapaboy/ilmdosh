@@ -85,3 +85,22 @@ def test_template_files_are_valid(path):
     data = read_template(path)
     assert path.name.endswith(f".{data.lang}.yaml")
     assert TemplateConfig.model_validate(data.config.to_json()) == data.config
+
+
+def test_common_files_hold_the_whole_requirement():
+    own = read_template(Path("templates/osiyo-xalqaro-universiteti.uz-latn.yaml"))
+    latin, cyrillic, russian = (
+        read_template(Path(f"templates/umumiy.{lang}.yaml"))
+        for lang in ("uz-latn", "uz-cyrl", "ru")
+    )
+    assert latin.university is None and latin.config == own.config
+    for other in (cyrillic, russian):
+        assert other.university is None and other.source_name == own.source_name
+        for part in ("page", "body", "references", "volume"):
+            assert getattr(other.config, part) == getattr(own.config, part)
+        strip = {"names"}
+        assert [s.model_dump(exclude=strip) for s in other.config.sections] == [
+            s.model_dump(exclude=strip) for s in own.config.sections
+        ]
+        missing = missing_fields(other.config, other.lang)
+        assert not [name for name in missing if name.startswith("sections.")]

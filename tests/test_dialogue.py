@@ -78,7 +78,7 @@ async def test_whole_way_from_start_to_feedback(database, dispatcher):
         ]
 
         [ask] = await s.write(uz("button.check"))
-        assert list(buttons(ask)) == [uz("button.no_university")]
+        assert list(buttons(ask)) == [uz("button.common_check"), uz("button.no_university")]
         [found] = await s.write("тест")
         data = buttons(found)["Test davlat universiteti"]
         [ask_lang] = await s.press(data)
@@ -172,7 +172,7 @@ async def test_university_without_template(database, dispatcher):
         assert notice.chat_id == ADMIN and "Yangi universitet" in notice.text
         assert isinstance(copy, CopyMessage) and copy.chat_id == ADMIN
         assert list(w.storage.files.values()) == [b"%PDF rules"]
-        assert "talabi emas" in text_of(offer)
+        assert "umumiy talab" in text_of(offer)
 
         [ask_lang] = await s.press(buttons(offer)[uz("button.common_check")])
         [ask_file] = await s.press("worklang:uz-latn")
@@ -182,6 +182,19 @@ async def test_university_without_template(database, dispatcher):
         view = await w.checks.view(w.queue.ids[0])
         assert view.source.common
         assert uz("bot.source_common") in summary(view)
+
+
+async def test_common_requirements_need_no_request(database, dispatcher):
+    async with world(database) as w:
+        await w.add_template(None)
+        s = student(dispatcher, w)
+        await agree(s)
+        await s.write(uz("button.check"))
+        [answer] = await s.write("Yangi universitet")
+        await s.press(buttons(answer)[uz("button.common_check")])
+        [ask_file] = await s.press("worklang:uz-latn")
+        assert "Nizom" in text_of(ask_file)  # The source of the requirement is named.
+        assert uz("bot.common_instead") not in text_of(ask_file)
 
 
 async def test_requests_are_limited_and_work_without_a_document(database, dispatcher):
