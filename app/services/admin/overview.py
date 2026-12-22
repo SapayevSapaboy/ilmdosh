@@ -33,6 +33,28 @@ class OrderFilter:
 
 
 @dataclass(frozen=True)
+class WorkFilter:
+    text: str = ""
+    # The status of the last check, one of CheckStatus.
+    status: str = ""
+    start: date | None = None
+    end: date | None = None
+    page: int = 1
+
+
+@dataclass(frozen=True)
+class WorkRow:
+    id: int
+    created_at: datetime
+    telegram_id: int
+    # None while the work has no check yet.
+    status: CheckStatus | None
+    issues_count: int | None
+    page_count: int | None
+    fixed: bool
+
+
+@dataclass(frozen=True)
 class OrderRow:
     order: Order
     telegram_id: int
@@ -133,6 +155,18 @@ class Overview:
             for order, telegram_id in shown
         ]
         return found, len(rows) > PAGE_SIZE
+
+    async def works(self, query: WorkFilter) -> tuple[list[WorkRow], bool]:
+        """Works that are kept, newest first. A deleted work is no longer listed."""
+        async with self._sessions() as session:
+            rows = await PanelRepository(session).documents(
+                text=query.text.strip().lstrip("№#").strip(),
+                status=CheckStatus(query.status) if query.status in set(CheckStatus) else None,
+                start=day_start(query.start) if query.start else None,
+                end=day_start(query.end + timedelta(days=1)) if query.end else None,
+                page=query.page,
+            )
+        return [WorkRow(**row) for row in rows[:PAGE_SIZE]], len(rows) > PAGE_SIZE
 
     async def order(self, order_id: int) -> OrderPage | None:
         async with self._sessions() as session:

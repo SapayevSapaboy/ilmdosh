@@ -5,7 +5,7 @@ from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import Date as DateType
-from sqlalchemy import RowMapping, and_, cast, exists, func, or_, select, text
+from sqlalchemy import RowMapping, and_, cast, exists, false, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -203,6 +203,51 @@ class PanelRepository:
         return [tuple(row) for row in found]
 
     # Works
+
+    async def documents(
+        self,
+        text: str,
+        status: CheckStatus | None,
+        start: datetime | None,
+        end: datetime | None,
+        page: int,
+    ) -> list[RowMapping]:
+        """Works with the result of their last check and whether a fix was made."""
+        last = (
+            select(Check.document_id, func.max(Check.id).label("check_id"))
+            .group_by(Check.document_id)
+            .subquery()
+        )
+        fixed = exists().where(Fix.document_id == Document.id, Fix.status == FixStatus.DONE)
+        query = (
+            select(
+                Document.id,
+                Document.created_at,
+                User.telegram_id,
+                Check.status,
+                Check.issues_count,
+                Check.page_count,
+                fixed.label("fixed"),
+            )
+            .join(User, User.id == Document.user_id)
+            .outerjoin(last, last.c.document_id == Document.id)
+            .outerjoin(Check, Check.id == last.c.check_id)
+        )
+        if text:
+            number = int(text) if text.isascii() and text.isdigit() else None
+            same = []
+            same += [Document.id == number] if number is not None and number <= MAX_INTEGER else []
+            same += (
+                [User.telegram_id == number] if number is not None and number <= MAX_BIGINT else []
+            )
+            query = query.where(or_(*same) if same else false())
+        if status is not None:
+            query = query.where(Check.status == status)
+        if start is not None:
+            query = query.where(Document.created_at >= start)
+        if end is not None:
+            query = query.where(Document.created_at < end)
+        return await self._rows(_page(query.order_by(Document.id.desc()), page))
 
     async def document(self, document_id: int) -> tuple[Document, str | None] | None:
         """The work and the name of its university."""

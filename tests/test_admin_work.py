@@ -20,7 +20,7 @@ from app.models.enums import (
     UniversityType,
 )
 from app.services.access import KINDS, REASONS
-from app.services.admin.overview import ERROR_FILTERS
+from app.services.admin.overview import ERROR_FILTERS, WorkFilter
 from app.services.limits import today
 from app.services.processing import EngineResult
 from app.services.refused import Refused
@@ -70,6 +70,52 @@ async def test_orders_are_found(database):
             "SELECT 1, 'fix', 1000 FROM generate_series(1, 30)"
         )
         assert len(await found()) == 30 and await found(page=2) == ["2", "1"]
+
+
+# Works
+
+
+async def test_works_are_found(database):
+    async with panel(database) as p:
+        w, operator = p.w, await p.entered("op", AdminRole.OPERATOR)
+        order_id = await w.new_order(111222333)
+        await w.pay(order_id)
+        await w.fixer.process(1)
+        w.engine.result = EngineResult(error="internal")
+        student = await w.users.get(444555666, "uz")
+        await w.processor.process(await w.checks.submit(student.id, 1, 5, b"file"))
+
+        async def found(**query) -> list[str]:
+            page = await operator.get("/documents", **query)
+            assert page.status_code == 200
+            return re.findall(r'href="/admin/documents/(\d+)"', page.text)
+
+        assert await found() == ["2", "1"]
+        assert await found(q="№1") == await found(q="111222333") == ["1"]
+        assert await found(status="failed") == await found(q="444555666") == ["2"]
+        assert await found(status="done") == ["1"]
+        assert (
+            await found(q="yo'q") == await found(q="9" * 30) == await found(status="queued") == []
+        )
+        day = today()
+        assert await found(start=str(day), end=str(day)) == ["2", "1"]
+        assert await found(end=str(day - timedelta(days=1))) == []
+        # Unknown values do not break the page.
+        assert await found(status="x", start="z") == ["2", "1"]
+        rows, more = await p.app.state.panel.overview.works(WorkFilter())
+        assert [(r.id, r.status, r.fixed) for r in rows] == [
+            (2, "failed", False),
+            (1, "done", True),
+        ]
+        assert not more
+
+        await w.checks.delete(2)
+        assert await found() == ["1"]
+        await p.change(
+            "INSERT INTO documents (user_id, template_id, file_key, delete_at) "
+            "SELECT 1, 1, 'documents/x/source', now() FROM generate_series(1, 30)"
+        )
+        assert len(await found()) == 30 and await found(page=2) == ["1"]
 
 
 async def test_refund_is_marked_once(database):
@@ -388,6 +434,7 @@ async def test_every_page_opens_with_data(database):
             "/orders/1",
             "/errors?kind=all",
             "/complaints",
+            "/documents",
             "/documents/1",
             "/statistics",
             "/audit",

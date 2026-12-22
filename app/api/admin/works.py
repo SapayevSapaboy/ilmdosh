@@ -2,19 +2,22 @@
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
+from app.api.admin.requests import PageNumber
 from app.api.admin.web import (
     Form,
     PanelDep,
     User,
     act,
+    day_of,
     download,
     ensure_sure,
     number,
     render,
     text,
 )
+from app.models.enums import CheckStatus
 from app.services.access import KINDS, REASONS, blocks_asking, is_open
-from app.services.admin.overview import ERROR_FILTERS
+from app.services.admin.overview import ERROR_FILTERS, WorkFilter
 
 router = APIRouter()
 
@@ -29,6 +32,36 @@ async def errors(request: Request, _: User, panel: PanelDep, kind: str = "ours")
 @router.get("/complaints")
 async def complaints(request: Request, _: User, panel: PanelDep) -> Response:
     return render(request, "complaints.html", rows=await panel.overview.complaints())
+
+
+@router.get("/documents")
+async def documents(
+    request: Request,
+    _: User,
+    panel: PanelDep,
+    q: str = "",
+    status: str = "",
+    start: str = "",
+    end: str = "",
+    page: PageNumber = 1,
+) -> Response:
+    query = WorkFilter(
+        text=q[:128],
+        status=status if status in set(CheckStatus) else "",
+        start=day_of(start),
+        end=day_of(end),
+        page=page,
+    )
+    rows, more = await panel.overview.works(query)
+    return render(
+        request,
+        "documents.html",
+        rows=rows,
+        more=more,
+        page=page,
+        query=query,
+        statuses=CheckStatus,
+    )
 
 
 @router.get("/documents/{document_id}")

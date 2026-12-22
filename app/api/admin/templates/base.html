@@ -17,7 +17,7 @@
   <nav aria-label="Bo'limlar">
     {% for url, name in [
       ("/admin", "Bosh sahifa"), ("/admin/templates", "Shablonlar"), ("/admin/requests", "So'rovlar"),
-      ("/admin/orders", "Buyurtmalar"), ("/admin/errors", "Xatolar")
+      ("/admin/documents", "Ishlar"), ("/admin/orders", "Buyurtmalar"), ("/admin/errors", "Xatolar")
     ] + ([("/admin/statistics", "Statistika"), ("/admin/audit", "Amallar jurnali")] if user.is_admin else []) %}
     <a href="{{ url }}"{% if path == url or (url != "/admin" and path.startswith(url)) %} aria-current="page"{% endif %}>{{ name }}</a>
     {% endfor %}

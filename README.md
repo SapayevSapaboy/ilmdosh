@@ -53,7 +53,7 @@ docker compose exec api python -m app.create_admin ali --disable    # hisobni yo
 | Ish | operator | admin |
 |---|---|---|
 | OTM qo'shish, shablon qoralamasi, sinov fayli | ha | ha |
-| So'rovlar, buyurtma va xatolarni ko'rish, tekshiruvni qayta boshlash | ha | ha |
+| So'rovlar, ishlar, buyurtma va xatolarni ko'rish, tekshiruvni qayta boshlash | ha | ha |
 | Talabadan faylni ochishga ruxsat so'rash | ha | ha |
 | Shablonni tasdiqlash, OTM ma'lumotini o'zgartirish | yo'q | ha |
 | Pul qaytarilganini belgilash, to'langan ishni qayta boshlash, fayl bo'yicha qaror | yo'q | ha |

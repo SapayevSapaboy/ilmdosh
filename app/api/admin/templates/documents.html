@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Ishlar{% endblock %}
+{% block content %}
+<h1>Ishlar</h1>
+<p class="muted">Talabalar yuborgan va hali saqlanayotgan ishlar, eng yangisi tepada. Muddati o'tib yoki talaba o'chirgan ish ro'yxatda bo'lmaydi.</p>
+<form class="row" role="search" hx-get="/admin/documents" hx-trigger="input delay:400ms, change, submit" hx-target="#list" hx-select="#list" hx-swap="outerHTML">
+  <label class="wide"><span>Ish yoki Telegram raqami</span><input type="search" name="q" value="{{ query.text }}" maxlength="128" autocomplete="off"></label>
+  <label><span>Tekshiruv</span><select name="status"><option value="">hammasi</option>
+    {% for item in statuses %}<option value="{{ item }}"{% if item == query.status %} selected{% endif %}>{{ t("check_status." ~ item) }}</option>{% endfor %}</select></label>
+  <label><span>Sanadan</span><input type="date" name="start" value="{{ query.start or "" }}"></label>
+  <label><span>Sanagacha</span><input type="date" name="end" value="{{ query.end or "" }}"></label>
+  <button class="plain">Qidirish</button>
+</form>
+<div id="list">
+{% if rows %}
+<div class="table"><table>
+  <thead><tr><th>№</th><th>Yuborilgan</th><th>Talaba ID</th><th class="number">Bet</th><th class="number">Kamchilik</th><th>Tekshiruv</th><th>Tuzatilgan</th></tr></thead>
+  <tbody>{% for row in rows %}
+    <tr><td><a href="/admin/documents/{{ row.id }}">{{ row.id }}</a></td><td>{{ row.created_at|time }}</td><td>{{ row.telegram_id }}</td>
+    <td class="number">{{ row.page_count if row.page_count is not none else "—" }}</td>
+    <td class="number">{{ row.issues_count if row.status == "done" else "—" }}</td>
+    <td>{% if row.status %}{{ m.tag("check_status", row.status) }}{% else %}—{% endif %}</td>
+    <td>{{ "ha" if row.fixed else "—" }}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% else %}<p>Ish topilmadi.</p>{% endif %}
+{{ m.pages(page, more, {"q": query.text, "status": query.status, "start": query.start or "", "end": query.end or ""}|urlencode) }}
+</div>
+{% endblock %}
