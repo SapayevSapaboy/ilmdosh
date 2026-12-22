@@ -32,7 +32,7 @@ from app.services.catalog import CatalogService
 from app.services.checks import CheckService
 from app.services.fixes import FixService
 from app.services.health import HealthService, all_probes
-from app.services.limits import DailyLimit
+from app.services.limits import DailyLimit, MessageLimit
 from app.services.notices import NoticeService
 from app.services.orders import OrderService
 from app.services.payments import PaymentService, build_providers
@@ -90,6 +90,7 @@ def build_services(
         bot_link=bot_link,
         plans=build_assistant(settings, engine),
         access=AccessService(sessions, files),
+        support=MessageLimit(LimitRepository(redis)),
     )
 
 

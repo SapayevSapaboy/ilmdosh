@@ -318,7 +318,7 @@
   "bot.plan_ask_delete": "Shu reja butunlay o'chirilsinmi?\n\n{topic}",
   "bot.plan_kept": "Reja o'z joyida qoldi.",
   "bot.plan_deleted": "Reja o'chirildi.",
-  "bot.help": "Ilmdosh dissertatsiyangizning rasmiylashtirilishini tekshirib, kamchiliklar ro'yxatini beradi: shrift, hoshiya, sarlavhalar, mundarija, jadval va rasm raqamlari, adabiyotlar.\n\nQanday ishlaydi:\n1. \"Tekshirish\" tugmasini bosing.\n2. Ish tilini (so'ralsa, OTMingizni ham) tanlang.\n3. Faylni DOC yoki DOCX shaklida yuboring (20 MB gacha).\n\n• Kuniga {limit} ta tekshiruv bepul.\n• Fayllar {days} kundan keyin o'chiriladi.\n• Hisobot yordamchi vosita. Oxirgi qarorni ilmiy rahbaringiz va kafedra beradi.\n• Natija noto'g'ri bo'lsa, hisobot ostidagi \"⚠️ Natijada xato bor\" tugmasini bosing.",
+  "bot.help": "Ilmdosh dissertatsiyangizning rasmiylashtirilishini tekshirib, kamchiliklar ro'yxatini beradi: shrift, hoshiya, sarlavhalar, mundarija, jadval va rasm raqamlari, adabiyotlar.\n\nQanday ishlaydi:\n1. \"Tekshirish\" tugmasini bosing.\n2. Ish tilini (so'ralsa, OTMingizni ham) tanlang.\n3. Faylni DOC yoki DOCX shaklida yuboring (20 MB gacha).\n\n• Kuniga {limit} ta tekshiruv bepul.\n• Fayllar {days} kundan keyin o'chiriladi.\n• Hisobot yordamchi vosita. Oxirgi qarorni ilmiy rahbaringiz va kafedra beradi.\n• Natija noto'g'ri bo'lsa, hisobot ostidagi \"⚠️ Natijada xato bor\" tugmasini bosing.\n• Savol yoki taklif bo'lsa, pastdagi \"✉️ Biz bilan bog'lanish\" tugmasini bosing.",
   "bot.ask_university": "OTMingiz nomini yozing. Lotin yoki kirillda, qisqartma ham bo'ladi.",
   "bot.universities_found": "OTMingizni tanlang. Ro'yxatda bo'lmasa, nomini boshqacha yozib ko'ring.",
   "bot.university_not_found": "Bunday OTM topilmadi. Nomini boshqacha yozib ko'ring, umumiy talab bo'yicha tekshiring yoki \"OTMim yo'q\" tugmasi orqali OTMingizni qo'shishni so'rang.",
@@ -462,5 +462,17 @@
 
   "report.common": "Barcha OTMlar uchun umumiy talab",
   "report.note_common": "Ish barcha OTMlar uchun umumiy talab bo'yicha tekshirildi. OTMingiz yoki kafedrangizning o'z talabi bo'lsa, u bilan ham solishtiring.",
-  "report.note_converted": "Eski DOC fayl DOCX'ga aylantirib tekshirildi. Ba'zi natijalar Word'dagidan farq qilishi mumkin, DOCX yuborsangiz aniqroq bo'ladi."
+  "report.note_converted": "Eski DOC fayl DOCX'ga aylantirib tekshirildi. Ba'zi natijalar Word'dagidan farq qilishi mumkin, DOCX yuborsangiz aniqroq bo'ladi.",
+
+  "button.contact": "✉️ Biz bilan bog'lanish",
+  "bot.support_ask": "Savol yoki taklifingizni bitta xabarda yozing. Javob shu botga keladi.\n\nIltimos, dissertatsiya matnini ko'chirmang. Bekor qilish: /cancel",
+  "bot.support_sent": "✅ Xabaringiz yuborildi. Javob shu botga keladi.",
+  "bot.support_limit": "Bugun {limit} ta xabar yubordingiz. Ertaga yana yozishingiz mumkin.",
+  "bot.support_too_long": "Xabar juda uzun. {limit} belgigacha qisqartirib, qayta yuboring.",
+  "bot.support_off": "Hozircha bog'lanish imkoni yo'q.",
+  "bot.support_answer": "✉️ Ilmdosh jamoasidan javob:\n\n{text}",
+  "admin.support_question": "✉️ #u{telegram_id} talabadan xabar\nNik: {nick}\n\n{text}\n\nJavob berish uchun shu xabarga \"Javob berish\" (Reply) qiling.",
+  "admin.support_sent": "✅ Javob talabaga yuborildi.",
+  "admin.support_failed": "Javob yetkazilmadi: talaba botni to'xtatgan bo'lishi mumkin.",
+  "admin.support_text_only": "Javob faqat matn bo'lishi mumkin."
 }

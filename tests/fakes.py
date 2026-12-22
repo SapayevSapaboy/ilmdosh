@@ -42,7 +42,7 @@ from app.services.catalog import CatalogService
 from app.services.checks import CheckService
 from app.services.fixes import FixService
 from app.services.fixing import FixProcessor
-from app.services.limits import DailyLimit
+from app.services.limits import DailyLimit, MessageLimit
 from app.services.notices import NoticeService
 from app.services.orders import OrderService
 from app.services.payments import PaymentService
@@ -171,6 +171,7 @@ class World:
             self.payments,
             admin_id,
             access=self.access,
+            support=MessageLimit(LimitRepository(self.redis)),
             **options,
         )
 
@@ -319,6 +320,12 @@ class Student:
             id="1", from_user=self._user, chat_instance="1", message=message, data=data
         )
         return await self._feed(callback_query=callback)
+
+    async def reply(self, text: str, to: str) -> list:
+        """An answer to a message of the bot with the given text."""
+        bot = User(id=42, is_bot=True, first_name="Bot")
+        replied = Message(message_id=900, date=NOW, chat=self._chat, from_user=bot, text=to)
+        return await self._feed(message=self._message(text=text, reply_to_message=replied))
 
     async def stop_bot(self, stopped: bool = True) -> list:
         """Telegram tells the bot that the student stopped it or started it again."""

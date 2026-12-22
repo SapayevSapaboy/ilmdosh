@@ -19,6 +19,9 @@ class UserRepository:
         await self._session.execute(insert(User).values(values).on_conflict_do_nothing())
         return (await self._session.scalars(query)).one()
 
+    async def language(self, telegram_id: int) -> str | None:
+        return await self._session.scalar(select(User.lang).where(User.telegram_id == telegram_id))
+
     async def set_left(self, telegram_id: int, moment: datetime | None) -> None:
         """The first moment of leaving is kept until the student comes back."""
         query = update(User).where(User.telegram_id == telegram_id)

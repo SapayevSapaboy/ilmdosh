@@ -126,7 +126,7 @@ class ParagraphButton(CallbackData, prefix="para"):
 
 
 class MenuButton(CallbackData, prefix="menu"):
-    # "check" or "language"
+    # "check", "language" or "contact"
     action: str
 
 
@@ -201,7 +201,10 @@ def common_check(lang: str) -> InlineKeyboardMarkup:
 
 
 def help_buttons(lang: str) -> InlineKeyboardMarkup:
-    return _column(_button(translate("button.language", lang), MenuButton(action="language")))
+    return _column(
+        _button(translate("button.contact", lang), MenuButton(action="contact")),
+        _button(translate("button.language", lang), MenuButton(action="language")),
+    )
 
 
 def after_failure(view: CheckView) -> InlineKeyboardMarkup:

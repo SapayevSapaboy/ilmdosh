@@ -171,6 +171,60 @@ async def test_nickname_activity_and_leaving_are_noted(database, dispatcher):
             assert await session.scalar(text("SELECT count(*) FROM users")) == 1
 
 
+async def test_student_writes_to_the_team_and_gets_an_answer(database, dispatcher):
+    async with world(database) as w:
+        s, boss = student(dispatcher, w, username="ali_m"), student(dispatcher, w, user_id=ADMIN)
+        await agree(s)
+        await agree(boss)
+
+        async def start() -> None:
+            [help_] = await s.write(uz("button.help"))
+            [asked] = await s.press(buttons(help_)[uz("button.contact")])
+            assert text_of(asked) == uz("bot.support_ask")
+
+        async def ask(text: str) -> list:
+            await start()
+            return await s.write(text)
+
+        to_admin, thanks = await ask("Narx {qancha}?")
+        assert to_admin.chat_id == ADMIN and thanks.chat_id == 7
+        assert text_of(thanks) == uz("bot.support_sent")
+        assert text_of(to_admin) == uz(
+            "admin.support_question", telegram_id=7, nick="@ali_m", text="Narx {qancha}?"
+        )
+
+        answer, done = await boss.reply("Bepul {0}", text_of(to_admin))
+        assert answer.chat_id == 7 and text_of(answer) == uz("bot.support_answer", text="Bepul {0}")
+        assert done.chat_id == ADMIN and text_of(done) == uz("admin.support_sent")
+        # Only the administrator answers, and only to the number in the first line.
+        [other] = await s.reply("salom", text_of(to_admin))
+        assert text_of(other) == uz("bot.unknown")
+        [ignored] = await boss.reply("salom", "Matn\n✉️ #u7 talabadan xabar")
+        assert ignored.chat_id == ADMIN and text_of(ignored) == uz("bot.unknown")
+        [failed] = await boss.reply("salom", "✉️ #u12345 talabadan xabar")
+        assert text_of(failed) == uz("admin.support_failed")
+
+        # A file is not a question, and a long text is asked to be shorter.
+        await start()
+        [again] = await s.send_file("a.docx")
+        assert text_of(again) == uz("bot.support_ask")
+        [shorter] = await s.write("a" * 2001)
+        assert text_of(shorter) == uz("bot.support_too_long", limit=2000)
+        for number in range(4):
+            assert len(await ask(f"Savol {number}")) == 2
+        [limit] = await ask("Yana")
+        assert text_of(limit) == uz("bot.support_limit", limit=5)
+
+
+async def test_contact_is_off_without_an_administrator(database, dispatcher):
+    async with world(database) as w:
+        s = Student(dispatcher, w.services(None))
+        await agree(s)
+        [help_] = await s.write(uz("button.help"))
+        assert await s.press(buttons(help_)[uz("button.contact")]) == []
+        assert s.alerts == [uz("bot.support_off")]
+
+
 async def test_wrong_files_are_explained(database, dispatcher):
     async with world(database) as w:
         await w.add_template("Test universiteti")

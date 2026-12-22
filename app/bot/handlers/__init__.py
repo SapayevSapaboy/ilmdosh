@@ -8,7 +8,17 @@ from aiogram.types import CallbackQuery, ErrorEvent, Message
 from app.bot import keyboards
 from app.bot.context import Texts, UserMiddleware
 from app.bot.flood import TooManyUpdates
-from app.bot.handlers import access, check, complaints, orders, plans, request, start, works
+from app.bot.handlers import (
+    access,
+    check,
+    complaints,
+    orders,
+    plans,
+    request,
+    start,
+    support,
+    works,
+)
 from app.i18n import translate
 from app.logs import log_failure
 
@@ -24,12 +34,14 @@ def build_router() -> Router:
     last.message.register(unknown_message)
     last.callback_query.register(unknown_button)
     root.include_routers(
+        support.replies,
         start.router,
         works.router,
         plans.menu,
         orders.router,
         access.router,
         complaints.router,
+        support.router,
         check.router,
         request.router,
         plans.router,

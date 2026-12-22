@@ -15,6 +15,7 @@ from app.services.access import AccessService
 from app.services.catalog import CatalogService
 from app.services.checks import CheckService, CheckView
 from app.services.fixes import FixService
+from app.services.limits import MessageLimit
 from app.services.orders import OrderService
 from app.services.payments import PaymentProvider, PaymentService
 from app.services.plans import PlanService
@@ -41,6 +42,8 @@ class Services:
     # None while there is no key of an AI provider.
     plans: PlanService | None = None
     access: AccessService | None = None
+    # Messages to the team; None turns the button off.
+    support: MessageLimit | None = None
 
     def price_for(self, view: CheckView) -> int | None:
         """The price of the fixed file, or None when it is not offered to this student."""

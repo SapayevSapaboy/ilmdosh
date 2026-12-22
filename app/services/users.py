@@ -46,6 +46,11 @@ class UserService:
                 user.username = username
             return UserView(user.id, user.lang, user.consent_at is not None, user.university_id)
 
+    async def language(self, telegram_id: int) -> str | None:
+        """None for somebody who has never written to the bot."""
+        async with self._sessions() as session:
+            return await UserRepository(session).language(telegram_id)
+
     async def set_left(self, telegram_id: int, left: bool) -> None:
         """The student stopped the bot, or started it again."""
         async with self._sessions.begin() as session:
