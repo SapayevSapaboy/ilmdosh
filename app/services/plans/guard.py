@@ -20,6 +20,7 @@ QUESTIONS = range(5, 8)
 VARIANTS = 3
 GUIDE_QUESTIONS = range(2, 7)
 GUIDE_EVIDENCE = range(1, 6)
+GUIDE_QUERIES = range(1, 5)
 
 TITLE_WORDS = 25
 QUESTION_WORDS = 45
@@ -178,7 +179,7 @@ def check_guide(answer: Guide, outline: Outline) -> None:
         if len(paragraph.evidence) not in GUIDE_EVIDENCE:
             raise UnsafeAnswer("evidence_count")
         evidence += paragraph.evidence
-        if len(paragraph.search_queries) not in (1, 2):
+        if len(paragraph.search_queries) not in GUIDE_QUERIES:
             raise UnsafeAnswer("query_count")
         for query in paragraph.search_queries:
             _line(query, QUERY_WORDS, "query")

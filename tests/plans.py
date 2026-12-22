@@ -69,7 +69,12 @@ def guide(numbers=NUMBERS, **changes) -> dict:
                 "number": number,
                 "questions": ["Qanday turlari bor?", "Ular nimasi bilan farq qiladi?"],
                 "evidence": ["Statistika qo'mitasi ma'lumotlari"],
-                "search_queries": [f"digital tourism {number[0]}", "tourism services"],
+                "search_queries": [
+                    f"digital tourism {number[0]}",
+                    "tourism services",
+                    "цифровой туризм",
+                    "raqamli turizm",
+                ],
             }
             for number in numbers
         ],
@@ -176,9 +181,12 @@ def _crossref(item: dict) -> dict:
     }
 
 
-def plan_service(sessions, provider=None, catalogues=None, daily_requests: int = 20) -> PlanService:
+def plan_service(
+    sessions, provider=None, catalogues=None, daily_requests: int = 20, pauses=()
+) -> PlanService:
     # The prices of one provider, whichever is chosen in ai.yaml now.
     update = {"provider": "anthropic", "daily_requests": daily_requests}
     settings = load_ai_settings().model_copy(update=update)
-    assistant = PlanAssistant(provider or FakeProvider(), DatabaseCallLog(sessions, settings))
+    calls = DatabaseCallLog(sessions, settings)
+    assistant = PlanAssistant(provider or FakeProvider(), calls, pauses)
     return PlanService(sessions, assistant, (catalogues or Catalogues()).finder())

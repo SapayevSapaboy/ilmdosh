@@ -9,7 +9,8 @@ TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
     # Money may arrive after the offer has ended.
     S.EXPIRED: {S.PAID, S.REFUND_PENDING, S.REFUNDED},
     S.CANCELLED: {S.REFUND_PENDING},
-    S.PAID: {S.DELIVERED, S.REFUND_PENDING, S.REFUNDED},
+    # A free file that could not be fixed is cancelled: the student keeps the chance.
+    S.PAID: {S.DELIVERED, S.CANCELLED, S.REFUND_PENDING, S.REFUNDED},
     S.DELIVERED: {S.EXPIRED, S.REFUND_PENDING, S.REFUNDED},
     S.REFUND_PENDING: {S.REFUNDED},  # reopen() is the only way back.
     S.REFUNDED: set(),
@@ -26,7 +27,7 @@ def change_status(order: Order, status: OrderStatus) -> None:
     if status == S.PAID and order.paid_at is not None:
         raise TransitionError("the order has been paid already")
     order.status = status
-    if status in (S.EXPIRED, S.REFUNDED):
+    if status in (S.EXPIRED, S.CANCELLED, S.REFUNDED):
         order.fingerprint = None  # It is not needed any more.
 
 

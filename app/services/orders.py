@@ -3,11 +3,13 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from sqlalchemy.exc import IntegrityError
+
 from app.db import Sessions
-from app.models import Order
+from app.models import Fix, Order
 from app.models.enums import CheckStatus, OrderStatus, PaymentStatus
 from app.repositories.checks import CheckRepository
-from app.repositories.orders import OrderRepository
+from app.repositories.orders import FREE, OrderRepository
 from app.services.checks import CheckView
 from app.services.limits import utc_now
 from app.services.order_status import change_status
@@ -23,7 +25,7 @@ ORDERS_SHOWN = 5
 
 
 class OrderRefused(Exception):
-    """The code is "gone", "bought" or "nothing"."""
+    """The code is "gone", "bought", "nothing" or "free_used"."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -37,6 +39,7 @@ class OrderView:
     status: OrderStatus
     attempts_left: int
     expires_at: datetime | None
+    is_free: bool = False
 
     @property
     def has_uploads(self) -> bool:
@@ -50,7 +53,14 @@ class OrderView:
 
 
 def order_view(order: Order) -> OrderView:
-    return OrderView(order.id, order.price, order.status, order.attempts_left, order.expires_at)
+    return OrderView(
+        order.id,
+        order.price,
+        order.status,
+        order.attempts_left,
+        order.expires_at,
+        order.tariff == FREE,
+    )
 
 
 def fixable(view: CheckView) -> tuple[int, int]:
@@ -71,8 +81,53 @@ class OrderService:
 
     def offered(self, view: CheckView) -> bool:
         """A fixed file is sold only when there is something to fix."""
-        done = view.status == CheckStatus.DONE
-        return self._tariffs.fix.enabled and done and fixable(view)[0] > 0
+        return self._tariffs.fix.enabled and self._has_work(view)
+
+    @staticmethod
+    def _has_work(view: CheckView) -> bool:
+        return view.status == CheckStatus.DONE and fixable(view)[0] > 0
+
+    async def free_offered(self, view: CheckView) -> bool:
+        """Whether the student may still have this work fixed for nothing."""
+        if not self._tariffs.free_fix.enabled or not self._has_work(view):
+            return False
+        async with self._sessions() as session:
+            return not await OrderRepository(session).free_is_used(view.document_id)
+
+    async def open_free(self, view: CheckView, user_id: int, message_id: int) -> int:
+        """Open the free order and return the file to be fixed. Raises OrderRefused."""
+        if not self._tariffs.free_fix.enabled or not self._has_work(view):
+            raise OrderRefused("nothing")
+        try:
+            async with self._sessions.begin() as session:
+                repository = OrderRepository(session)
+                document = await CheckRepository(session).locked_document(view.document_id)
+                if document is None or document.user_id != user_id:
+                    raise OrderRefused("gone")
+                if await repository.free_is_used(document.id):
+                    raise OrderRefused("free_used")
+                order = Order(
+                    user_id=user_id,
+                    document_id=document.id,
+                    template_id=document.template_id,
+                    tariff=FREE,
+                    price=0,
+                    expires_at=document.delete_at,
+                    status=OrderStatus.PAID,
+                    attempts_left=0,
+                )
+                await repository.add(order)
+                fix = Fix(
+                    order_id=order.id,
+                    document_id=document.id,
+                    is_first=True,
+                    message_id=message_id,
+                )
+                await repository.add(fix)
+                return fix.id
+        except IntegrityError:
+            # Another work of the student has just been sent for the same chance.
+            raise OrderRefused("free_used") from None
 
     async def bought(self, user_id: int) -> set[int]:
         """Ids of the documents that are paid for already."""
@@ -107,9 +162,9 @@ class OrderService:
                 await repository.add(order)
             return order_view(order)
 
-    async def paid(self, user_id: int) -> list[OrderView]:
+    async def opened(self, user_id: int) -> list[OrderView]:
         async with self._sessions() as session:
-            orders = await OrderRepository(session).paid_orders(user_id, ORDERS_SHOWN)
+            orders = await OrderRepository(session).opened_orders(user_id, ORDERS_SHOWN)
         return [order_view(order) for order in orders]
 
     async def expire(self) -> None:

@@ -11,8 +11,8 @@ from aiogram.types import CallbackQuery, Message
 from app.bot import keyboards
 from app.bot.context import Services, Texts, edit
 from app.bot.handlers.check import download, refusal
-from app.bot.keyboards import AdminButton, BuyButton, OrderButton
-from app.bot.messages import order_text
+from app.bot.keyboards import AdminButton, BuyButton, FreeButton, OrderButton
+from app.bot.messages import free_text, order_text
 from app.bot.progress import fixed_files
 from app.logs import log_failure
 from app.services.checks import CheckRefused
@@ -55,6 +55,42 @@ async def buy(
     }
     text = order_text(order, view, services.orders.tariff, t.lang)
     await callback.message.answer(text, reply_markup=keyboards.pay(links, t.lang))
+
+
+@router.callback_query(FreeButton.filter())
+async def fix_for_free(
+    callback: CallbackQuery,
+    callback_data: FreeButton,
+    user: UserView,
+    t: Texts,
+    services: Services,
+) -> None:
+    """The only free file is not spent by one careless press: the student confirms it."""
+    if callback_data.action == "later":
+        await callback.answer()
+        await edit(callback, t("bot.free_later"))
+        return
+    view = await services.checks.view(callback_data.check_id, user.id)
+    if view is None:
+        await callback.answer(t("bot.work_gone"), show_alert=True)
+        return
+    if callback_data.action == "ask":
+        if not await services.orders.free_offered(view):
+            await callback.answer(t("bot.order_free_used"), show_alert=True)
+            return
+        await callback.answer()
+        markup = keyboards.confirm_free(view.id, t.lang)
+        await callback.message.answer(free_text(view, t.lang), reply_markup=markup)
+        return
+    try:
+        fix_id = await services.orders.open_free(view, user.id, callback.message.message_id)
+    except OrderRefused as exc:
+        await callback.answer(t(f"bot.order_{exc.code}"), show_alert=True)
+        return
+    await callback.answer()
+    # The same message shows the progress. It is changed before the work can begin.
+    await edit(callback, t("bot.free_queued"))
+    await services.fixes.enqueue(fix_id)
 
 
 @router.callback_query(OrderButton.filter(F.action == "files"))

@@ -134,6 +134,21 @@ class PlanService:
             plan.answers = plan.answers | {str(index): text}
             return _view(plan, [])
 
+    async def change_answer(self, plan_id: int, user_id: int, index: int, text: str) -> PlanView:
+        """Correct an answer until a variant is chosen. An empty text takes the answer back."""
+        text = " ".join(text.split())
+        if len(text) > ANSWER_LENGTH:
+            raise PlanRefused("length")
+        async with self._changing(plan_id, user_id, S.ANSWERS, S.VARIANTS) as (plan, _):
+            if str(index) not in plan.answers:
+                raise PlanRefused("gone")
+            plan.answers = plan.answers | {str(index): text}
+            if plan.step == S.VARIANTS:
+                # They were made for the old answer, and so were their buttons.
+                plan.variants, plan.step = [], S.ANSWERS
+                plan.version += 1
+            return _view(plan, [])
+
     async def propose(self, plan_id: int, user_id: int, version: int) -> Outcome:
         """Three variants, or three others when the first ones did not suit."""
         plan = await self._at(plan_id, user_id, S.ANSWERS, S.VARIANTS)

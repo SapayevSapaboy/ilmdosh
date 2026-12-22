@@ -48,6 +48,10 @@ class CatalogService:
         async with self._sessions() as session:
             return await self._templates(session).languages(university_id)
 
+    async def university_matters(self) -> bool:
+        async with self._sessions() as session:
+            return await self._templates(session).university_matters()
+
     async def choose(
         self, university_id: int | None, faculty: str | None, lang: Lang
     ) -> Choice | None:

@@ -35,6 +35,8 @@ from app.services.users import UserView
 from docengine.template import Lang
 
 logger = logging.getLogger(__name__)
+# While an answer may still be corrected.
+CHANGEABLE = (PlanStep.ANSWERS, PlanStep.VARIANTS)
 # The button of the menu must work in any dialogue, and other buttons of the menu in this one.
 menu, router = Router(), Router()
 
@@ -45,6 +47,8 @@ class PlanFlow(StatesGroup):
     language = State()
     # From here the plan is in the database and the state keeps its number.
     answer = State()
+    # The number of the question is kept too.
+    change = State()
     outline = State()
     goal = State()
     tasks = State()
@@ -189,6 +193,21 @@ async def press(
                 await edit(callback, t("bot.plan_deleted"))
             case "skip":
                 await _after_answer(dialogue, await plans.answer(plan.id, user.id, index, ""))
+            case "answers":
+                await _show_answers(dialogue, plan)
+            case "change":
+                if plan.step not in CHANGEABLE or str(index) not in plan.answers:
+                    raise PlanRefused("gone")
+                await dialogue.wait_for(PlanFlow.change, plan.id)
+                await state.update_data(index=index)
+                text = plan_messages.change_text(plan, index, t.lang)
+                await dialogue.send(text, keyboards.change_answer(plan, index, t.lang))
+            case "clear":
+                if plan.version != version:
+                    raise PlanRefused("gone")
+                await _show_answers(
+                    dialogue, await plans.change_answer(plan.id, user.id, index, "")
+                )
             case "propose" | "review" | "finish" | "search":
                 await _run(dialogue, plan.id, callback_data.action, version)
             case "choose":
@@ -243,6 +262,11 @@ async def receive_text(
                 raise PlanRefused("gone")
             plan = await plans.answer(plan_id, user.id, plan.next_question, message.text)
             await _after_answer(dialogue, plan)
+        elif step == PlanFlow.change.state:
+            index = (await state.get_data())["index"]
+            await _show_answers(
+                dialogue, await plans.change_answer(plan_id, user.id, index, message.text)
+            )
         elif step == PlanFlow.outline.state:
             await _show(dialogue, await plans.edit(plan_id, user.id, message.text))
         elif step == PlanFlow.goal.state:
@@ -259,8 +283,20 @@ async def receive_text(
         elif exc.code == "tasks":
             await message.answer(t("bot.plan_tasks_count"))
         else:
-            name = step.rsplit(":", 1)[-1]
+            name = step.rsplit(":", 1)[-1].replace("change", "answer")
             await message.answer(t(f"bot.plan_{name}_length", limit=ANSWER_LENGTH))
+
+
+async def _show_answers(dialogue: Dialogue, plan: PlanView) -> None:
+    if plan.step not in CHANGEABLE or not plan.answers:
+        raise PlanRefused("gone")
+    # A text typed under the list must not replace the answer that was open before it.
+    if plan.next_question is None:
+        await dialogue.state.clear()
+    else:
+        await dialogue.wait_for(PlanFlow.answer, plan.id)
+    lang = dialogue.t.lang
+    await dialogue.send(plan_messages.answers_text(plan, lang), keyboards.plan_answers(plan, lang))
 
 
 async def _after_answer(dialogue: Dialogue, plan: PlanView) -> None:
@@ -327,6 +363,8 @@ async def _send_file(dialogue: Dialogue, plan: PlanView) -> None:
     layout = await catalog.layout(dialogue.user.university_id, Lang(plan.lang))
     if layout.source is None:
         caption = t("bot.plan_file_common")
+        if await catalog.university_matters():
+            caption += " " + t("bot.plan_file_choose")
     else:
         caption = t("bot.plan_file_university", university=layout.source.university)
         if not layout.source.approved:

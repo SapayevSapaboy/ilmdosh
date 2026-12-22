@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+_TEMPORARY = {"connection", "rate_limit", "status_408", "status_429"}
+
 
 class AIError(Exception):
     """The provider gave no usable answer. The code is safe to log."""
@@ -12,6 +14,11 @@ class AIError(Exception):
         self.code = code
         # Tokens may be charged for even when the answer is useless.
         self.input_tokens, self.output_tokens = input_tokens, output_tokens
+
+    @property
+    def is_temporary(self) -> bool:
+        """The service is busy or out of reach, so the same request may succeed a bit later."""
+        return self.code in _TEMPORARY or self.code.startswith("status_5")
 
 
 @dataclass(frozen=True)

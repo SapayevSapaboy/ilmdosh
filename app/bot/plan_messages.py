@@ -31,6 +31,28 @@ def question_text(plan: PlanView, index: int, lang: str) -> str:
     )
 
 
+def answers_text(plan: PlanView, lang: str) -> str:
+    """What the student has answered so far, to be corrected."""
+    blocks = [translate("bot.plan_answers", lang)]
+    for index, question in enumerate(plan.questions):
+        if (answer := plan.answers.get(str(index))) is not None:
+            blocks.append(f"{index + 1}. {question}\n— {answer or skipped(lang)}")
+    return "\n\n".join(blocks)
+
+
+def change_text(plan: PlanView, index: int, lang: str) -> str:
+    text = translate("bot.plan_change", lang).format(
+        question=plan.questions[index], answer=plan.answers[str(index)] or skipped(lang)
+    )
+    if plan.step == PlanStep.VARIANTS:
+        text += "\n\n" + translate("bot.plan_change_variants", lang)
+    return text
+
+
+def skipped(lang: str) -> str:
+    return translate("bot.plan_skipped", lang)
+
+
 def variant_text(plan: PlanView, index: int, lang: str) -> str:
     variant = plan.variants.variants[index]
     header = translate("bot.plan_variant", lang).format(number=index + 1)

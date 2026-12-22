@@ -75,6 +75,12 @@ class BuyButton(CallbackData, prefix="buy"):
     check_id: int
 
 
+class FreeButton(CallbackData, prefix="free"):
+    # "ask", "take" or "later"
+    action: str
+    check_id: int
+
+
 class OrderButton(CallbackData, prefix="order"):
     # "files", "upload", "ask" or "delete"
     action: str
@@ -103,8 +109,8 @@ class PlanLangButton(CallbackData, prefix="planlang"):
 
 
 class PlanButton(CallbackData, prefix="plan"):
-    # "open", "ask", "keep", "delete", "skip", "propose", "choose", "accept", "edit", "review",
-    # "finish", "search" or "file"
+    # "open", "ask", "keep", "delete", "skip", "answers", "change", "clear", "propose", "choose",
+    # "accept", "edit", "review", "finish", "search" or "file"
     action: str
     plan_id: int
     # An old button must not act on newer variants or a newer plan.
@@ -228,6 +234,26 @@ def _buy_button(check_id: int, lang: str, price: int) -> InlineKeyboardButton:
     return _button(text, BuyButton(check_id=check_id))
 
 
+def _free_button(name: str, action: str, check_id: int, lang: str) -> InlineKeyboardButton:
+    data = FreeButton(action=action, check_id=check_id)
+    return _button(translate(f"button.{name}", lang), data)
+
+
+def free_fix(check_id: int, lang: str) -> InlineKeyboardMarkup:
+    """Under a report whose question has been answered."""
+    return _column(
+        _free_button("free_fix", "ask", check_id, lang),
+        _complaint_button("complain", "ask", check_id, lang),
+    )
+
+
+def confirm_free(check_id: int, lang: str) -> InlineKeyboardMarkup:
+    return _column(
+        _free_button("free_take", "take", check_id, lang),
+        _free_button("free_later", "later", check_id, lang),
+    )
+
+
 def _complaint_button(name: str, action: str, check_id: int, lang: str) -> InlineKeyboardButton:
     data = ComplaintButton(action=action, check_id=check_id)
     return _button(translate(f"button.{name}", lang), data)
@@ -253,10 +279,12 @@ def would_buy(check_id: int, lang: str) -> InlineKeyboardMarkup:
     return markup
 
 
-def report(check_id: int, lang: str, price: int | None) -> InlineKeyboardMarkup:
+def report(check_id: int, lang: str, price: int | None, free: bool) -> InlineKeyboardMarkup:
     """The question under a report, and the offer when there is one."""
     markup = question("useful", check_id, lang)
-    if price is not None:
+    if free:
+        markup.inline_keyboard.append([_free_button("free_fix", "ask", check_id, lang)])
+    elif price is not None:
         markup.inline_keyboard.append([_buy_button(check_id, lang, price)])
     markup.inline_keyboard += complaint(check_id, lang).inline_keyboard
     return markup
@@ -345,7 +373,9 @@ def revoke_access(access_id: int, lang: str) -> InlineKeyboardMarkup:
     return _column(_access_button("access_revoke", False, access_id, lang))
 
 
-def works(views: list[CheckView], fixable: set[int], lang: str) -> InlineKeyboardMarkup | None:
+def works(
+    views: list[CheckView], fixable: set[int], free: set[int], lang: str
+) -> InlineKeyboardMarkup | None:
     rows = []
     for number, view in enumerate(views, 1):
         row = []
@@ -355,7 +385,10 @@ def works(views: list[CheckView], fixable: set[int], lang: str) -> InlineKeyboar
         text = translate("button.delete", lang).format(number=number)
         row.append(_button(text, WorkButton(action="ask", check_id=view.id)))
         rows.append(row)
-        if view.id in fixable:
+        if view.id in free:
+            text = translate("button.free_work", lang).format(number=number)
+            rows.append([_button(text, FreeButton(action="ask", check_id=view.id))])
+        elif view.id in fixable:
             text = translate("button.fix_work", lang).format(number=number)
             rows.append([_button(text, BuyButton(check_id=view.id))])
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
@@ -407,11 +440,39 @@ def plan_languages(codes: list[str], lang: str) -> InlineKeyboardMarkup:
 
 
 def skip(plan: PlanView, index: int, lang: str) -> InlineKeyboardMarkup:
-    return _column(_plan_button("plan_skip", "skip", plan, lang, index))
+    buttons = [_plan_button("plan_skip", "skip", plan, lang, index)]
+    if plan.answers:
+        buttons.append(_plan_button("plan_answers", "answers", plan, lang))
+    return _column(*buttons)
+
+
+def plan_answers(plan: PlanView, lang: str) -> InlineKeyboardMarkup:
+    """A number for every answer, then the way on."""
+    numbers = [
+        _button(
+            str(index + 1),
+            PlanButton(action="change", plan_id=plan.id, version=plan.version, index=index),
+        )
+        for index in range(len(plan.questions))
+        if str(index) in plan.answers
+    ]
+    done = plan.next_question is None and plan.variants is None
+    name, action = ("plan_propose", "propose") if done else ("plan_finish", "open")
+    return InlineKeyboardMarkup(inline_keyboard=[numbers, [_plan_button(name, action, plan, lang)]])
+
+
+def change_answer(plan: PlanView, index: int, lang: str) -> InlineKeyboardMarkup:
+    return _column(
+        _plan_button("plan_clear", "clear", plan, lang, index),
+        _plan_button("plan_back", "answers", plan, lang),
+    )
 
 
 def propose(plan: PlanView, lang: str) -> InlineKeyboardMarkup:
-    return _column(_plan_button("plan_propose", "propose", plan, lang))
+    return _column(
+        _plan_button("plan_propose", "propose", plan, lang),
+        _plan_button("plan_answers", "answers", plan, lang),
+    )
 
 
 def choose_variant(plan: PlanView, index: int, lang: str) -> InlineKeyboardMarkup:
@@ -419,7 +480,10 @@ def choose_variant(plan: PlanView, index: int, lang: str) -> InlineKeyboardMarku
 
 
 def other_variants(plan: PlanView, lang: str) -> InlineKeyboardMarkup:
-    return _column(_plan_button("plan_others", "propose", plan, lang))
+    return _column(
+        _plan_button("plan_others", "propose", plan, lang),
+        _plan_button("plan_answers", "answers", plan, lang),
+    )
 
 
 def accept_outline(plan: PlanView, lang: str) -> InlineKeyboardMarkup:

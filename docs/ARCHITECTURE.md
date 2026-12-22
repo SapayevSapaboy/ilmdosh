@@ -35,7 +35,7 @@ bot, api, worker -> services -> repositories -> models -> PostgreSQL
 1. Bot faylni qabul qiladi, hajmi va turini tekshiradi. "Qabul qilindi" deb faqat fayl saqlangandan keyin yozadi: orada bot o'chsa, talaba faylni qayta yuborishini biladi.
 2. Service faylni S3 ga saqlaydi, `documents` va `checks` yozuvini yaratadi, navbatga faqat `check_id` ni qo'yadi.
 3. Worker faylni S3 dan, shablonni bazadan oladi va `engine` ga yuboradi. DOC bo'lsa, u LibreOffice orqali DOCX qiladi.
-4. Shablonlar birlashtiriladi: fakultet > OTM > umumiy.
+4. Shablonlar birlashtiriladi: fakultet > OTM > umumiy. Hech bir OTM ning talabi umumiysidan farq qilmasa, bot OTMni so'ramaydi (`university_matters`).
    Faylda boblar ham, mundarija ham topilmasa (`looks_like_thesis`), hisobot tuzilmaydi: bot "to'g'ri faylmi?" deb so'raydi. Talaba "Baribir tekshirish" ni bossa, `checks.confirmed` bilan qayta tekshiriladi.
 5. `docengine` xatolar ro'yxatini qaytaradi, natija `issues` ga yoziladi, PDF hisobot S3 ga tushadi.
 6. Bot bazadagi holatni kuzatib, bitta xabarni yangilab turadi va PDF'ni yuboradi (`app/bot/progress.py`). Worker Telegram'ga murojaat qilmaydi.
@@ -61,8 +61,11 @@ Asl fayl o'zgarmaydi. Tuzatuvchi yangi DOCX yaratadi, keyin matn, formula, rasm 
 4. Worker faylni alohida jarayonda tuzatadi. Bot natijani yuborgach, buyurtma `delivered` bo'ladi.
 5. Muddat ichida yangi versiyalar qabul qilinadi. Muddat tugagach, buyurtma `expired`.
 
+**Bepul tuzatish.** `free` tarifli, narxi 0 bo'lgan buyurtma darhol `paid` holatida ochiladi, `paid_at` esa bo'sh qoladi, shuning uchun u sotuv hisoblanmaydi. Tuzatib bo'lmasa, `cancelled` bo'ladi va talaba boshqa fayl bilan yana urinadi. Bir talabaga bitta ekanini `uq_orders_free` indeksi kafolatlaydi.
+
 ```text
 created -> paid -> delivered -> expired
+paid -> cancelled (faqat bepul)
 created -> cancelled | expired          expired -> paid (kechikkan to'lov)
 paid, delivered, expired -> refund_pending -> refunded
 ```
@@ -100,13 +103,13 @@ Bot -> `app/services/plans` -> AI provayderi. Worker qatnashmaydi. Bu oqim `docu
 answers -> variants -> outline -> goal -> review -> ready
 ```
 
-Har qadam `plans` jadvalida saqlanadi, talaba istalgan joyidan davom ettiradi. Reja o'zgarsa, undan keyingi qadamlar va manbalar o'chiriladi. `version` eski tugmalar yangi rejaga ta'sir qilishining oldini oladi.
+Har qadam `plans` jadvalida saqlanadi, talaba istalgan joyidan davom ettiradi. Reja o'zgarsa, undan keyingi qadamlar va manbalar o'chiriladi. Variant tanlanguncha javoblarni tuzatish mumkin, shunda variantlar qayta tuziladi. `version` eski tugmalar yangi rejaga ta'sir qilishining oldini oladi.
 
 - **Provayder.** `AIProvider` interfeysi (`app/services/ai`), tanlov `ai.yaml` da. AI ga faqat mavzu, yo'nalish, javoblar, reja, maqsad va vazifalar ketadi. Matndan telefon, pochta va Telegram manzillari olib tashlanadi. Claude rad etsa, API tavsiya qilgan boshqa modelga o'tadi (`fallbacks`).
 - **Chegara, 1-qatlam.** `prompts.py`: matn yozmaslik, talaba yozganini buyruq emas, ma'lumot deb qarash. Talaba matni ko'rsatmaga qo'shilmaydi, alohida JSON bo'lib boradi.
 - **Chegara, 2-qatlam.** Javob sxemasida matn uchun maydon yo'q (`answers.py`). `guard.py` har maydonni tekshiradi: savol savolmi, sarlavha va dalil gap emasmi, uzunligi va soni. Mos kelmasa bir marta qayta so'raladi, keyin bloklanadi.
-- **Limit va xarajat.** `ai_calls`: har so'rov, holati, tokenlar, narxi, matnsiz. Javobsiz qolgan so'rov limitga kirmaydi.
-- **Manbalar.** AI faqat kalit so'z beradi. `sources.py` avval OpenAlex, keyin Crossref dan qidiradi. DOI doi.org reyestrida tasdiqlanmasa, manba ko'rsatilmaydi. Katalog javob bermasa, bu "topilmadi" emas, "qidirib bo'lmadi" deb aytiladi.
+- **Limit va xarajat.** `ai_calls`: har so'rov, holati, tokenlar, narxi, matnsiz. Javobsiz qolgan so'rov limitga kirmaydi. Xizmat band bo'lsa (429, 5xx, aloqa uzilishi), so'rov 5, 20 va 40 soniyadan keyin o'zi takrorlanadi (`BUSY_PAUSES`), hammasi 220 soniya ichida.
+- **Manbalar.** AI faqat kalit so'z beradi. Har paragrafga 4 ta so'rov: ikkitasi inglizcha, bittasi ruscha, bittasi o'zbekcha. `sources.py` ruscha va o'zbekchasini OpenAlex dan (har biridan bittadan manba), inglizchasini avval OpenAlex, keyin Crossref dan qidiradi, jami 4 tagacha. DOI doi.org reyestrida tasdiqlanmasa, manba ko'rsatilmaydi. Katalog javob bermasa, bu "topilmadi" emas, "qidirib bo'lmadi" deb aytiladi.
 - **Fayl.** `docengine/plan_document.py` DOCX ni talabaning OTM shabloni bo'yicha tuzadi. OTM tanlanmagan bo'lsa, umumiy ko'rinishda.
 
 Bot javobni kutib turadi: AI ga 220, manbalarga 50 soniyagacha. Shuning uchun bir vaqtda 100 tagacha xabar ishlanadi (`MAX_UPDATES_AT_ONCE`), fayl yuklab olish esa 10 ta bilan cheklangan. Bitta talabaning navbatda 5 tadan ortiq xabari turmaydi, ortig'i tashlab yuboriladi (`app/bot/flood.py`).

@@ -28,9 +28,10 @@ async def show_works(
         for view in works
         if view.document_id not in bought and services.price_for(view) is not None
     }
-    markup = keyboards.works(works, fixable, t.lang)
+    free = {view.id for view in works if await services.orders.free_offered(view)}
+    markup = keyboards.works(works, fixable, free, t.lang)
     await message.answer(works_text(works, t.lang), reply_markup=markup)
-    orders = await services.orders.paid(user.id)
+    orders = await services.orders.opened(user.id)
     if orders:
         latest = {order.id: await services.fixes.latest(order.id, user.id) for order in orders}
         with_files = {order_id for order_id, fix in latest.items() if fix}
@@ -127,7 +128,9 @@ async def receive_answer(
         return
     await callback.answer()
     view = await services.checks.view(callback_data.check_id, user.id)
-    if question == "useful" and view and services.price_for(view) is not None:
+    if question == "useful" and view and await services.orders.free_offered(view):
+        caption, markup = t("bot.thanks"), keyboards.free_fix(view.id, t.lang)
+    elif question == "useful" and view and services.price_for(view) is not None:
         caption, markup = t("bot.thanks"), keyboards.buy(view.id, t.lang, price)
     elif question == "useful":
         caption = t("bot.ask_would_buy", price=money(price))

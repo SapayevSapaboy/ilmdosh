@@ -6,7 +6,7 @@
 <h1>Buyurtma №{{ order.id }} {{ m.tag("order_status", order.status) }}</h1>
 <dl>
   <dt>Talaba ID</dt><dd>{{ page.telegram_id }}</dd>
-  <dt>Narx</dt><dd>{{ order.price|money }} so'm</dd>
+  <dt>Narx</dt><dd>{% if order.tariff == "free" %}bepul{% else %}{{ order.price|money }} so'm{% endif %}</dd>
   <dt>Ochilgan</dt><dd>{{ order.created_at|time }}</dd>
   <dt>To'langan</dt><dd>{{ order.paid_at|time }}</dd>
   <dt>Muddati</dt><dd>{{ order.expires_at|time }}</dd>
@@ -36,7 +36,7 @@
 <h2>Fayllar</h2>
 {% for fix in page.fixes %}
 <div class="action">
-  <p>Fayl №{{ fix.id }}{{ ", to'langan ish" if fix.is_first else ", yangi versiya" }} {{ m.tag("fix_status", fix.status) }} <a href="/admin/documents/{{ fix.document_id }}">Ish №{{ fix.document_id }}</a></p>
+  <p>Fayl №{{ fix.id }}{{ (", bepul tuzatish" if order.tariff == "free" else ", to'langan ish") if fix.is_first else ", yangi versiya" }} {{ m.tag("fix_status", fix.status) }} <a href="/admin/documents/{{ fix.document_id }}">Ish №{{ fix.document_id }}</a></p>
   {% if fix.error %}<p class="problem">{{ error_text(fix.error) }}</p>{% endif %}
   {% if fix.status == "review" %}
   <p>To'langan ishga o'xshashligi: {{ ((fix.similarity or 0) * 100)|round|int }}%. Shu ishning yangi versiyasimi?</p>

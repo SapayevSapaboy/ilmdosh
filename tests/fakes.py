@@ -40,7 +40,7 @@ from app.services.payments.payme import PaymeProvider
 from app.services.processing import CheckProcessor, EngineResult
 from app.services.templates import TemplateInput, TemplateService
 from app.services.users import UserService
-from app.tariffs import load_tariffs
+from app.tariffs import FreeFix, load_tariffs
 from docengine.issues import Issue, Location, Severity
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -135,7 +135,8 @@ class World:
         self.catalog = CatalogService(sessions, use_drafts=True)
         self.checks = CheckService(sessions, self.storage, self.queue, self.limit)
         self.processor = self.processor_with()
-        self.tariffs = load_tariffs()
+        # Most tests are about paid files. offer_free() turns the free one on.
+        self.tariffs = load_tariffs().model_copy(update={"free_fix": FreeFix(enabled=False)})
         self.orders = OrderService(sessions, self.tariffs)
         self.payments = PaymentService(sessions, self.queue, self.tariffs)
         self.fixes = FixService(sessions, self.storage, self.queue, self.checks)
@@ -162,13 +163,21 @@ class World:
             **options,
         )
 
-    async def new_order(self, telegram_id: int = 1) -> int:
-        """A checked work and an unpaid order for it."""
+    def offer_free(self) -> None:
+        tariffs = self.tariffs.model_copy(update={"free_fix": FreeFix(enabled=True)})
+        self.orders = OrderService(self.sessions, tariffs)
+
+    async def checked(self, telegram_id: int = 1) -> tuple:
+        """A checked work and the id of its student."""
         user = await self.users.get(telegram_id, "uz")
         template_id = await self.add_template(f"Universitet {telegram_id}")
         check_id = await self.checks.submit(user.id, template_id, 55, b"file")
         await self.processor.process(check_id)
-        return (await self.orders.create(await self.checks.view(check_id), user.id)).id
+        return await self.checks.view(check_id), user.id
+
+    async def new_order(self, telegram_id: int = 1) -> int:
+        """A checked work and an unpaid order for it."""
+        return (await self.orders.create(*await self.checked(telegram_id))).id
 
     async def pay(self, order_id: int, transaction_id: str = "t1") -> None:
         """Pay without the protocol of a provider."""

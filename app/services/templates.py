@@ -129,6 +129,20 @@ class TemplateService:
     async def faculties(self, university_id: int) -> list[str]:
         return await self._repository.faculties(university_id, self._statuses)
 
+    async def university_matters(self) -> bool:
+        """Whether any university asks for something else than the common requirement."""
+        common = {
+            lang: (await self.resolve(None, None, lang)).config
+            for lang in await self.languages(None)
+        }
+        if not common:
+            return True
+        for university_id, faculty, lang in await self._repository.own_scopes(self._statuses):
+            own = await self.resolve(university_id, faculty, Lang(lang))
+            if own.config != common.get(lang):
+                return True
+        return False
+
     @property
     def _statuses(self) -> list[TemplateStatus]:
         drafts = [TemplateStatus.DRAFT] if self._use_drafts else []

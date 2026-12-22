@@ -228,6 +228,24 @@ def test_heading_format():
     assert "heading.font" not in found
 
 
+def test_font_of_headings_and_references():
+    font = {"font": "Times New Roman", "size_pt": 14}
+    thesis = Thesis()
+    thesis.complete()
+    changes = {"headings": {"level1": font, "level2": font}, "references": font}
+    names = {"heading.font", "heading.size", "reference.font", "reference.size"}
+    assert not names & keys(thesis, **changes)
+    for paragraph in thesis.doc.paragraphs:
+        if paragraph.text == "KIRISH" or paragraph.text.startswith(("1. Karimov", "1.1.")):
+            paragraph.runs[0].font.name, paragraph.runs[0].font.size = "Arial", Pt(12)
+    issues = {i.message_key: i for i in check(thesis, **changes).issues}
+    assert names <= set(issues)
+    assert issues["heading.font"].params == {"expected": "Times New Roman", "actual": "Arial"}
+    assert issues["heading.font"].count == 2
+    assert all(issues[name].auto_fixable for name in names)
+    assert not any(".other_" in name for name in issues)
+
+
 # TocRule, SectionRule, VolumeRule: completeness
 
 

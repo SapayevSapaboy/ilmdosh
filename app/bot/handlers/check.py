@@ -1,4 +1,4 @@
-"""University, faculty, language of the work, then the file."""
+"""University and faculty when they matter, language of the work, then the file."""
 
 import asyncio
 import io
@@ -104,6 +104,12 @@ async def _start(
     except CheckRefused as exc:
         await message.answer(t(f"bot.refused_{exc.code}"))
         return
+    if not await services.catalog.university_matters():
+        # All universities have one requirement, so there is nothing to choose.
+        await state.set_state(CheckFlow.university)
+        await state.set_data({"university_id": None, "faculties": []})
+        await _repeat_language(message, None, t, services, reason)
+        return
     last = None
     if user.university_id is not None:
         last = await services.catalog.university(user.university_id)
@@ -126,15 +132,28 @@ async def file_before_answer(
         return
     names = data.get("faculties") or []
     if names and "faculty" not in data:
-        question, markup = t("bot.ask_faculty"), keyboards.faculties(names, t.lang)
+        markup = keyboards.faculties(names, t.lang)
+        await message.answer(reason + t("bot.ask_faculty"), reply_markup=markup)
     else:
-        codes = [lang.value for lang in await services.catalog.languages(data["university_id"])]
-        question, markup = t("bot.ask_work_language"), keyboards.work_languages(codes, t.lang)
-    await message.answer(reason + question, reply_markup=markup)
+        await _repeat_language(message, data["university_id"], t, services, reason)
+
+
+async def _repeat_language(
+    message: Message, university_id: int | None, t: Texts, services: Services, reason: str = ""
+) -> None:
+    codes = [lang.value for lang in await services.catalog.languages(university_id)]
+    markup = keyboards.work_languages(codes, t.lang)
+    await message.answer(reason + t("bot.ask_work_language"), reply_markup=markup)
 
 
 @router.message(CheckFlow.university, F.text)
-async def find_university(message: Message, t: Texts, services: Services) -> None:
+async def find_university(
+    message: Message, state: FSMContext, t: Texts, services: Services
+) -> None:
+    if "university_id" in await state.get_data():
+        if not await services.catalog.university_matters():
+            await _repeat_language(message, None, t, services)
+            return
     found = await services.catalog.search(message.text[:200])
     text = t("bot.universities_found" if found else "bot.university_not_found")
     await message.answer(text, reply_markup=keyboards.universities(found, t.lang))

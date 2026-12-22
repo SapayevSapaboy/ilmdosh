@@ -261,10 +261,7 @@ async def test_university_without_template(database, dispatcher):
         await w.add_template(None, approve=False, source_date=None)
         s = student(dispatcher, w)
         await agree(s)
-        await s.write(uz("button.check"))
-        [answer] = await s.write("Yangi universitet")
-        assert text_of(answer) == uz("bot.university_not_found")
-        await s.press(buttons(answer)[uz("button.no_university")])
+        await s.press("request:start")
         await s.write("Yangi universitet")
         s.telegram.file = b"%PDF rules"
         offer, notice, copy = await s.send_file("talab.pdf")
@@ -288,12 +285,22 @@ async def test_common_requirements_need_no_request(database, dispatcher):
         await w.add_template(None)
         s = student(dispatcher, w)
         await agree(s)
-        await s.write(uz("button.check"))
-        [answer] = await s.write("Yangi universitet")
-        await s.press(buttons(answer)[uz("button.common_check")])
-        [ask_file] = await s.press("worklang:uz-latn")
+        # One requirement for all, also when a university has the same one under its own name.
+        await w.add_template("Test universiteti")
+        for action in (s.write(uz("button.check")), s.write("Test"), s.send_file("ish.docx")):
+            [ask_lang] = await action
+            assert uz("bot.ask_work_language") in text_of(ask_lang)
+        [ask_file] = await s.press(buttons(ask_lang)[uz("lang.uz-latn")])
         assert "Nizom" in text_of(ask_file)  # The source of the requirement is named.
         assert uz("bot.common_instead") not in text_of(ask_file)
+
+        # The question comes back with the first university that asks for something else.
+        await w.add_template("Boshqa universitet", config={"body": {"size_pt": 13}})
+        [answer] = await s.write(uz("button.check"))
+        assert text_of(answer) == uz("bot.ask_university")
+        [answer] = await s.write("Yangi universitet")
+        assert text_of(answer) == uz("bot.university_not_found")
+        assert uz("button.no_university") in buttons(answer)
 
 
 async def test_requests_are_limited_and_work_without_a_document(database, dispatcher):
@@ -613,6 +620,66 @@ async def test_buying_a_fixed_file(database, dispatcher):
         assert w.storage.files == {}
 
 
+async def test_free_file_from_the_report_to_the_list_of_works(database, dispatcher):
+    async with world(database) as w:
+        w.offer_free()
+        await w.add_template("Test universiteti")
+        # Payments are not connected, and the free file does not need them.
+        s = student(dispatcher, w)
+        services = w.services(ADMIN)
+        await agree(s)
+        await choose(s)
+        await s.send_file("ish.docx")
+        await w.processor.process(w.queue.ids[0])
+        await ProgressNotifier(s.bot, services).tick()
+        report = s.telegram.sent[-1]
+        free = uz("button.free_fix")
+        assert list(buttons(report)) == ["Ha", "Yo'q", free, uz("button.complain")]
+        [thanks] = await s.press(buttons(report)["Ha"])
+        assert list(buttons(thanks)) == [free, uz("button.complain")]
+
+        [ask] = await s.press(buttons(thanks)[free])
+        assert "bir marta" in text_of(ask) and ": 1 ta" in text_of(ask)
+        [later] = await s.press(buttons(ask)[uz("button.free_later")])
+        assert text_of(later) == uz("bot.free_later") and w.queue.fixes == []
+        [works] = await s.write(uz("button.works"))
+        [ask] = await s.press(buttons(works)[uz("button.free_work", number=1)])
+        take = buttons(ask)[uz("button.free_take")]
+        [queued] = await s.press(take)
+        assert text_of(queued) == uz("bot.free_queued")
+        assert await s.press(take) == []
+        assert s.alerts == [uz("bot.order_free_used")]
+
+        await w.fixer.process(*w.queue.fixes)
+        await FixNotifier(s.bot, services).tick()
+        done, files = s.telegram.sent[-2:]
+        # The message that was confirmed is changed, and no new versions are offered.
+        assert isinstance(done, EditMessageText) and done.message_id == 500
+        assert "to'lov" not in done.text.casefold() and done.reply_markup is None
+        assert isinstance(files, SendMediaGroup)
+
+        works, orders = await s.write(uz("button.works"))
+        assert uz("button.free_work", number=1) not in buttons(works)
+        assert uz("bot.free_ready") in text_of(orders)
+        [again] = await s.press(buttons(orders)[uz("button.fixed_file", number=1)])
+        assert isinstance(again, SendMediaGroup)
+
+
+async def test_failed_free_file_is_explained(database, dispatcher):
+    async with world(database) as w:
+        w.offer_free()
+        view, user_id = await w.checked(7)
+        s = student(dispatcher, w)
+        await agree(s)
+        await s.press(f"free:take:{view.id}")
+        w.fix_engine.result = EngineResult(error="integrity")
+        await w.fixer.process(*w.queue.fixes)
+        await FixNotifier(s.bot, w.services(ADMIN)).tick()
+        failed = s.telegram.sent[-1]
+        assert uz("bot.free_failed") in text_of(failed)
+        assert "administrator" not in text_of(failed)  # There is no money to return.
+
+
 async def test_only_the_administrator_buys_in_test_mode(database, dispatcher):
     async with world(database) as w:
         await w.new_order(7)
@@ -816,7 +883,7 @@ async def test_whole_plan(database, dispatcher):
         *_, ready, document = await s.press(button([review], "button.plan_finish"))
         assert uz("bot.plan_ready") in text_of(ready)
         assert isinstance(document, SendDocument) and document.document.data[:2] == b"PK"
-        assert text_of(document) == uz("bot.plan_file_common")
+        assert text_of(document).startswith(uz("bot.plan_file_common"))
         [paragraph] = await s.press(buttons(ready)["1.2"])
         assert text_of(paragraph).startswith("1.2. Mahalliy tajriba")
         assert "https://doi.org/10.1/digital" in text_of(paragraph)
@@ -854,6 +921,37 @@ async def test_unfinished_plan_is_continued(database, dispatcher):
         assert uz("bot.plan_unfinished_state") in text_of(listed)
         [question] = await s.press(button([listed], "button.plan_open", number=1))
         assert text_of(question).startswith("2/5. ")
+
+
+async def test_answers_of_the_plan_are_corrected(database, dispatcher):
+    async with world(database) as w:
+        s = planner(dispatcher, w)
+        await to_questions(s)
+        [second] = await s.write("Birinchi javob")
+        [listed] = await s.press(button([second], "button.plan_answers"))
+        assert "Birinchi javob" in text_of(listed) and "2. " not in text_of(listed)
+        [ask] = await s.press(buttons(listed)["1"])
+        assert "Birinchi javob" in text_of(ask)
+        [long] = await s.write("a" * 601)
+        assert "600" in text_of(long)
+        [listed] = await s.write("Tuzatilgan javob")
+        assert "Tuzatilgan" in text_of(listed) and "Birinchi" not in text_of(listed)
+        # The next text answers the next question.
+        [third] = await s.write("Ikkinchi javob")
+        assert text_of(third).startswith("3/5. ")
+        for number in range(2):
+            await s.write(f"Javob {number}")
+        sent = await s.write("Oxirgi javob")
+
+        [listed] = await s.press(button(sent, "button.plan_answers"))
+        [ask] = await s.press(buttons(listed)["2"])
+        assert uz("bot.plan_change_variants") in text_of(ask)
+        [listed] = await s.press(button([ask], "button.plan_clear"))
+        assert uz("bot.plan_skipped") in text_of(listed)
+        [old] = await s.press(button(sent, "button.plan_choose", number=1))
+        assert text_of(old) == uz("bot.plan_old_button")
+        sent = await s.press(button([listed], "button.plan_propose"))
+        assert button(sent, "button.plan_choose", number=3)
 
 
 async def test_failures_of_the_ai_can_be_repeated(database, dispatcher):

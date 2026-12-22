@@ -22,7 +22,9 @@ OPENALEX = "https://api.openalex.org/works"
 CROSSREF = "https://api.crossref.org/works"
 REGISTRY = "https://doi.org/api/handles/"
 
-PER_PARAGRAPH = 3
+PER_PARAGRAPH = 4
+# The queries after these are in the languages of the country.
+ENGLISH_QUERIES = 2
 TIMEOUT_SECONDS = 15
 # Crossref allows one search per second and one at a time.
 CROSSREF_PAUSE = 1.1
@@ -43,6 +45,7 @@ TYPES = (
 )
 AUTHORS_SHOWN = 3
 _TAGS = re.compile(r"<[^>]+>")
+_APOSTROPHES = re.compile("[’‘ʻʼ`´]")
 
 
 @dataclass(frozen=True)
@@ -85,31 +88,47 @@ class SourceFinder:
         await self._client.aclose()
 
     async def find(self, queries: list[str]) -> list[Found]:
-        """Up to three sources for a paragraph, from the narrow query to the broad one.
+        """Up to four sources for a paragraph: one in Russian and one in Uzbek, if there are any,
+        then the English ones, from the narrow query to the broad one.
 
         Raises SourceUnavailable when no catalogue could be asked.
         """
         found: list[Found] = []
+        spare: list[Found] = []
         answered = False
+        english, local = queries[:ENGLISH_QUERIES], queries[ENGLISH_QUERIES:]
+        # Crossref is slow and answers one request at a time, so it gets only the English ones.
+        steps = [(self._search_openalex, query, 1) for query in local]
         for search in (self._search_openalex, self._search_crossref):
-            for query in queries:
-                try:
-                    records = await search(_keywords(query))
-                except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
-                    # The address holds the keywords of the student, so only the place is logged.
-                    log_failure(logger, "Search of sources", exc)
-                    continue
-                answered = True
-                for record in records:
-                    if any(_same(record, other) for other in found):
-                        continue
-                    if record.doi is None or await self._doi_exists(record.doi):
-                        found.append(record)
-                    if len(found) == PER_PARAGRAPH:
-                        return found
+            steps += [(search, query, PER_PARAGRAPH) for query in english]
+        for search, query, wanted in steps:
+            try:
+                records = await search(_keywords(query))
+            except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                # The address holds the keywords of the student, so only the place is logged.
+                log_failure(logger, "Search of sources", exc)
+                continue
+            answered = True
+            spare += await self._take(records, found, wanted)
+            if len(found) == PER_PARAGRAPH:
+                return found
         if not answered:
             raise SourceUnavailable
+        # English has given too little: more of what the other languages have.
+        await self._take(spare, found, PER_PARAGRAPH)
         return found
+
+    async def _take(self, records: list[Found], found: list[Found], wanted: int) -> list[Found]:
+        """Add up to the wanted number of new records to the found ones. Returns the rest."""
+        for number, record in enumerate(records):
+            if wanted == 0 or len(found) == PER_PARAGRAPH:
+                return records[number:]
+            if any(_same(record, other) for other in found):
+                continue
+            if record.doi is None or await self._doi_exists(record.doi):
+                found.append(record)
+                wanted -= 1
+        return []
 
     async def _doi_exists(self, doi: str) -> bool:
         try:
@@ -153,7 +172,8 @@ class SourceFinder:
 
 def _keywords(query: str) -> str:
     """Only words: commas, colons and bars would change the meaning of the filter."""
-    return " ".join(re.findall(r"\w+", query))
+    # The letters o' and g' are typed with many signs, and the catalogue knows the plain one.
+    return " ".join(re.findall(r"\w+(?:'\w+)*", _APOSTROPHES.sub("'", query)))
 
 
 def _openalex(item: dict[str, Any]) -> Found | None:

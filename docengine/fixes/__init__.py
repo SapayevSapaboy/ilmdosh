@@ -144,9 +144,11 @@ def _collect_formats(editor: Editor, findings: list[Finding]) -> None:
         if kind == "text":
             values = _format_of(config.body, problem)
         elif kind == "heading":
-            level = levels[index]
+            level = levels.get(index, 1)  # "KIRISH" is written as a chapter is.
             name = f"Heading {level}"
             values = _format_of(getattr(config.headings, f"level{level}"), problem)
+        elif kind == "reference" and problem in ("font", "size"):
+            name, values = "Reference", _format_of(config.references, problem)
         elif kind == "section" and problem == "not_uppercase":
             name, values = "Heading 1", {"caps": True}
         elif kind in ("table", "figure") and problem == "alignment":

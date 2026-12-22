@@ -8,7 +8,7 @@ from app.logs import log_failure
 from app.models import Notice
 from app.models.enums import FixStatus, NoticeKind, OrderStatus, PaymentStatus
 from app.queue import WorkQueue
-from app.repositories.orders import WORKING, OrderRepository
+from app.repositories.orders import FREE, WORKING, OrderRepository
 from app.services.checks import RETRYABLE
 from app.services.fixes import locked_fix
 from app.services.limits import utc_now
@@ -124,6 +124,9 @@ class FixProcessor:
             fix.error_detail = detail
             if not fix.is_first:
                 order.attempts_left += 1
+                return
+            if order.tariff == FREE:
+                change_status(order, OrderStatus.CANCELLED)
                 return
             # The work that was paid for cannot be fixed. A person returns the money.
             change_status(order, OrderStatus.REFUND_PENDING)

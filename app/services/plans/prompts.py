@@ -55,9 +55,12 @@ GUIDE = """Task: for every paragraph of the plan, in the same order and with the
 question mark;
 - evidence: 2 to 4 kinds of evidence to collect, as noun phrases of at most 15 words (for \
 example: a kind of document, an indicator for a period, a survey of a group), never full sentences;
-- search_queries: two strings of 3 to 5 English keywords for a catalogue of scientific articles: \
-the first narrow (with the country or the object if it matters), the second broader. Keywords \
-only: no authors, titles, quotation marks or operators."""
+- search_queries: four strings of keywords for a catalogue of scientific articles, whatever the \
+language of the other values is. The first two are English, 3 to 5 keywords each: one narrow (with \
+the country or the object if it matters), one broader. The third is Russian and the fourth is \
+Uzbek in the Latin script, 2 or 3 keywords each: only the main terms that titles of articles on \
+this subject have, because every word must be found. Keywords only: no authors, titles, quotation \
+marks or operators."""
 
 RETRY = """
 

@@ -150,7 +150,8 @@ class ProgressNotifier(Notifier):
             return
         report = await self._checks.report(view)
         await self._edit(view, status_text(view), None)
-        markup = keyboards.report(view.id, view.lang, self._services.price_for(view))
+        free = await self._services.orders.free_offered(view)
+        markup = keyboards.report(view.id, view.lang, self._services.price_for(view), free)
         await self._bot.send_document(
             view.telegram_id,
             BufferedInputFile(report, translate("bot.report_file", view.lang)),

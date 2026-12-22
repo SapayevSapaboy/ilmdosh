@@ -1,10 +1,12 @@
 """Fixed files as the student and the administrator see them."""
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from app.db import Sessions
+from app.logs import log_failure
 from app.models import AuditLog, Document, Fix, Order
 from app.models.enums import FixStatus, NoticeKind, OrderStatus, PaymentStatus
 from app.queue import WorkQueue
@@ -17,6 +19,8 @@ from app.services.order_status import change_status, reopen
 from app.services.orders import OrderView, order_view
 from app.services.refused import Refused
 from app.storage import Storage
+
+logger = logging.getLogger(__name__)
 
 
 class FixRefused(Exception):
@@ -72,6 +76,13 @@ class FixService:
         if not view.accepts_files:
             raise FixRefused("closed")
         return view
+
+    async def enqueue(self, fix_id: int) -> None:
+        """The order is open already: when the queue is down, the regular recovery finds it."""
+        try:
+            await self._queue.enqueue_fix(fix_id)
+        except Exception as exc:
+            log_failure(logger, f"Queueing of fix {fix_id}", exc)
 
     async def submit(self, order_id: int, user_id: int, message_id: int, data: bytes) -> int:
         """Send the next version of the paid work."""

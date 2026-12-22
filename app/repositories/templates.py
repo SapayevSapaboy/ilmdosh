@@ -56,6 +56,16 @@ class TemplateRepository:
         query = select(Template.lang).where(scope, Template.status.in_(statuses)).distinct()
         return set(await self._session.scalars(query))
 
+    async def own_scopes(self, statuses: list[TemplateStatus]) -> list[tuple[int, str | None, str]]:
+        """University, faculty and language of the templates that are not common."""
+        query = (
+            select(Template.university_id, Template.faculty, Template.lang)
+            .join(University, University.id == Template.university_id)
+            .where(University.is_active, Template.status.in_(statuses))
+            .distinct()
+        )
+        return [tuple(row) for row in await self._session.execute(query)]
+
     async def faculties(self, university_id: int, statuses: list[TemplateStatus]) -> list[str]:
         query = (
             select(Template.faculty)

@@ -5,6 +5,9 @@ fix:
   price: 49000
   days: 14
   uploads: 3 # Birinchi tuzatishdan keyingi qayta yuklashlar.
+# Bepul tuzatish: har talabaga bir marta, bitta fayl, qayta yuklashsiz.
+free_fix:
+  enabled: true
 plan:
   enabled: false
   price: 39000

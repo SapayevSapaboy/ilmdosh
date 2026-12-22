@@ -328,10 +328,72 @@ async def test_deletion_of_bought_works(database):
         assert await rows(w, "SELECT status FROM payments") == [("paid",)]
 
 
+# The free file
+
+
+async def test_free_file_is_given_once(database):
+    async with world(database) as w:
+        view, user_id = await w.checked()
+        assert not await w.orders.free_offered(view)  # It is turned off.
+        with pytest.raises(OrderRefused):
+            await w.orders.open_free(view, user_id, 7)
+        w.offer_free()
+        assert await w.orders.free_offered(view)
+        stranger = (await w.users.get(2, "uz")).id
+        with pytest.raises(OrderRefused) as refused:
+            await w.orders.open_free(view, stranger, 7)
+        assert refused.value.code == "gone"
+
+        other, _ = await w.checked()
+        results = await asyncio.gather(
+            *(w.orders.open_free(v, user_id, 7) for v in (view, other, view)),
+            return_exceptions=True,
+        )
+        [fix_id] = [r for r in results if isinstance(r, int)]
+        assert {r.code for r in results if r is not fix_id} == {"free_used"}
+        await w.fixer.process(fix_id)
+        await w.fixes.mark_shown(fix_id, FixStatus.DONE)
+        [order] = await w.orders.opened(user_id)
+        assert order.is_free and order.status == "delivered" and not order.accepts_files
+        assert await w.fixes.latest(order.id, user_id)
+        # It is not a sale.
+        assert await rows(w, "SELECT price, paid_at FROM orders") == [(0, None)]
+        assert await rows(w, "SELECT count(*) FROM payments") == [(0,)]
+
+        # Deleting the work does not give another chance.
+        for document_id in (view.document_id, other.document_id):
+            await w.checks.delete(document_id, user_id)
+        await w.redis.flushdb()  # The free checks of the next day.
+        again, _ = await w.checked()
+        assert not await w.orders.free_offered(again)
+        assert (await w.orders.create(again, user_id)).price == w.tariffs.fix.price
+
+
+async def test_failed_free_file_keeps_the_chance(database):
+    async with world(database) as w:
+        w.offer_free()
+        view, user_id = await w.checked()
+        fix_id = await w.orders.open_free(view, user_id, 7)
+        w.fix_engine.result = EngineResult(error="integrity")
+        await w.fixer.process(fix_id)
+        assert await rows(w, "SELECT status FROM orders") == [("cancelled",)]
+        # No money has been taken, so nobody is asked to return it.
+        assert await rows(w, "SELECT count(*) FROM notices") == [(0,)]
+        assert await w.orders.opened(user_id) == []
+        # The same file would fail again, another one may be tried.
+        assert not await w.orders.free_offered(view)
+        other, _ = await w.checked()
+        assert await w.orders.free_offered(other)
+        w.fix_engine.result = FIXED
+        fix_id = await w.orders.open_free(other, user_id, 7)
+        await w.fixer.process(fix_id)
+        assert (await w.fixes.view(fix_id)).status == "done"
+
+
 async def test_every_text_exists():
     codes = ["nothing_fixed", "refunded", "other_work", "integrity"]
     keys = [f"error.{code}" for code in codes] + [f"notice.{kind.value}" for kind in NoticeKind]
-    keys += [f"bot.order_{code}" for code in ("gone", "bought", "nothing")]
+    keys += [f"bot.order_{code}" for code in ("gone", "bought", "nothing", "free_used")]
     keys += [f"bot.upload_{code}" for code in ("closed", "active")]
     paid = set(OrderStatus) - {OrderStatus.CREATED, OrderStatus.CANCELLED}
     keys += [f"bot.order_{status.value}" for status in paid]

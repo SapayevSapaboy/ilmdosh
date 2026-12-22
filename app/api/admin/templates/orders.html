@@ -19,7 +19,7 @@
   <thead><tr><th>№</th><th>Sana</th><th>Talaba ID</th><th class="number">Narx, so'm</th><th>Holat</th><th>To'lovlar</th></tr></thead>
   <tbody>{% for row in rows %}
     <tr><td><a href="/admin/orders/{{ row.order.id }}">{{ row.order.id }}</a></td><td>{{ row.order.created_at|time }}</td><td>{{ row.telegram_id }}</td>
-    <td class="number">{{ row.order.price|money }}</td><td>{{ m.tag("order_status", row.order.status) }}</td>
+    <td class="number">{% if row.order.tariff == "free" %}bepul{% else %}{{ row.order.price|money }}{% endif %}</td><td>{% if row.order.tariff == "free" and row.order.status == "paid" %}tuzatilmoqda{% else %}{{ m.tag("order_status", row.order.status) }}{% endif %}</td>
     <td>{% for payment in row.payments %}<div>{{ payment.provider|capitalize }} {{ payment.reference or payment.transaction_id }} {{ m.tag("payment_status", payment.status) }}</div>{% else %}—{% endfor %}</td></tr>
   {% endfor %}</tbody>
 </table></div>

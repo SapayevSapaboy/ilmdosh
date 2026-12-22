@@ -36,7 +36,7 @@ Shablon qoralama bo'lib saqlanadi. Qiymatlarni rasmiy hujjat bilan solishtirib, 
 Fayl nomi: `<otm>.<til>.yaml`, til: `uz-latn`, `uz-cyrl`, `ru`, `kaa` yoki `en`.
 
 `USE_DRAFT_TEMPLATES=true` bo'lsa, OTM shabloni tasdiqlanmaguncha qoralamasi ishlatiladi va talabaga natija dastlabki ekani aytiladi.
-`templates/umumiy.*.yaml` barcha OTMlar uchun umumiy talab. OTMning o'z shabloni bo'lmasa, shu ishlatiladi. Bo'lsa, undagi bo'sh maydonlar umumiy talabdan olinadi.
+`templates/umumiy.*.yaml` barcha OTMlar uchun umumiy talab. OTMning o'z shabloni bo'lmasa, shu ishlatiladi. Bo'lsa, undagi bo'sh maydonlar umumiy talabdan olinadi. Hech bir OTMning talabi umumiysidan farq qilmasa, bot OTM nomini so'ramaydi.
 
 `ADMIN_TELEGRAM_ID` ga o'z raqamli ID'ingizni yozsangiz, yangi OTM so'rovlari, natijadan shikoyatlar va tizimdagi nosozlik xabarlari botdan sizga keladi. `.env` o'zgargach: `docker compose up -d --wait`.
 
@@ -64,6 +64,12 @@ docker compose exec api python -m app.create_admin ali --disable    # hisobni yo
 **Talaba fayli** faqat u botda ruxsat bergach ochiladi. Ruxsat 3 kun amal qiladi, talaba uni bekor qila oladi, har ochish jurnalga yoziladi.
 
 Kompyuterdagi panelni internetga ochmang. Serverda u HTTPS orqali ochiladi: [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
+## Bepul tuzatish
+
+Har talaba bitta ishini bir marta bepul tuzattira oladi: hisobot ostidagi yoki "Ishlarim" dagi tugma orqali. To'lov ulanishi shart emas. Faylni tuzatib bo'lmasa, imkoniyat talabada qoladi. O'chirish uchun `tariffs.yaml` da `free_fix` ning `enabled` qiymatini `false` qiling va `docker compose up -d --build --wait` ni ishga tushiring.
+
+Panelda bunday buyurtma narxi "bepul" deb ko'rinadi. U sotuv statistikasiga kirmaydi.
 
 ## To'lov
 

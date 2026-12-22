@@ -27,14 +27,21 @@ config:
 
   headings:
     level1:
+      font: Times New Roman # Loyiha egasi belgilagan (2026-12-19), hujjatda alohida yozilmagan.
+      size_pt: 14
       numbering: "{roman} боб" # 5-bet: "I bob, II bob, III bob"
       new_page: true # 5-bet
       space_before_pt: 12 # 5-bet
       space_after_pt: 12
     level2:
+      font: Times New Roman # Loyiha egasi belgilagan (2026-12-19), hujjatda alohida yozilmagan.
+      size_pt: 14
       numbering: "{chapter}.{index}" # 5-bet: "1.1, 1.2"
       space_before_pt: 12 # 5-bet
       space_after_pt: 12
+    level3:
+      font: Times New Roman # Loyiha egasi belgilagan (2026-12-19), hujjatda alohida yozilmagan.
+      size_pt: 14
 
   # Tartib 4-5-betlardan. Yangi bet va bosh harflar 5-betdan.
   sections:
@@ -84,6 +91,8 @@ config:
     style: # Uslub nomi yozilmagan, faqat namuna bor (20-bet).
     order: grouped # 19-bet: uch guruh, guruh ichida asosan alifbo bo'yicha.
     citation: footnote # 5-bet: iqtibos bet pastida
+    font: Times New Roman # Loyiha egasi belgilagan (2026-12-19), hujjatda alohida yozilmagan.
+    size_pt: 14
     footnote_font: Times New Roman # 5-bet, "tavsiya etiladi"
     footnote_size_pt: 9
     min_count: # Yozilmagan.

@@ -131,6 +131,9 @@ class References(_Model):
     # "grouped": by source type, alphabetically inside each group.
     order: Literal["alphabetical", "citation", "grouped"] | None = None
     citation: Literal["brackets", "footnote"] | None = None
+    # Of the list itself.
+    font: str | None = None
+    size_pt: Positive | None = None
     footnote_font: str | None = None
     footnote_size_pt: Positive | None = None
     min_count: Count | None = None

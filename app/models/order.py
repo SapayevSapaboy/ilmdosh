@@ -20,6 +20,15 @@ from app.models.enums import FixStatus, NoticeKind, OrderStatus, PaymentStatus, 
 
 class Order(CreatedAtMixin, Base):
     __tablename__ = "orders"
+    __table_args__ = (
+        # One free file for a student. A file that could not be fixed is cancelled.
+        Index(
+            "uq_orders_free",
+            "user_id",
+            unique=True,
+            postgresql_where=text("tariff = 'free' AND status <> 'cancelled'"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
@@ -34,6 +43,7 @@ class Order(CreatedAtMixin, Base):
     attempts_left: Mapped[int] = mapped_column(server_default=text("0"))
     # Until payment: how long the offer is valid. After it: how long files can be sent.
     expires_at: Mapped[datetime | None]
+    # NULL for a free order: it is neither a sale nor something to be returned.
     paid_at: Mapped[datetime | None]
     status: Mapped[OrderStatus] = mapped_column(
         enum_column(OrderStatus, "status"), server_default=OrderStatus.CREATED.value

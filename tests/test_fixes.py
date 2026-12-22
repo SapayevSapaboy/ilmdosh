@@ -157,6 +157,19 @@ def test_headings():
     assert "I bob. Nazariy asoslar I" in texts(result.data)
 
 
+def test_font_of_headings_and_references():
+    font = {"font": "Times New Roman", "size_pt": 14}
+    thesis = Thesis()
+    thesis.complete()
+    for paragraph in thesis.doc.paragraphs:
+        if paragraph.text == "KIRISH" or paragraph.text.startswith(("1. Karimov", "1.1.")):
+            paragraph.runs[0].font.name, paragraph.runs[0].font.size = "Arial", Pt(12)
+    result = fix(thesis, headings={"level1": font, "level2": font}, references=font)
+    names = {"heading.font", "heading.size", "reference.font", "reference.size"}
+    assert names <= fixed_keys(result)
+    assert not names & {issue.message_key for issue in result.after.issues}
+
+
 def test_bulleted_text_keeps_its_indent():
     thesis = started()
     thesis.add(LONG, align="justify").style = "List Bullet"

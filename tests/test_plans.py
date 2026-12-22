@@ -24,11 +24,20 @@ from app.services.plans.assistant import AssistantRefused
 from app.services.plans.document import plan_file
 from app.services.plans.outline import OutlineError, outline_text, parse_outline
 from app.services.plans.service import PlanRefused, split_tasks
-from app.services.plans.sources import SourceFinder, SourceUnavailable
+from app.services.plans.sources import Found, SourceFinder, SourceUnavailable
 from docengine.checker import check_document
 from docengine.template import TemplateConfig
 from tests.fakes import world
-from tests.plans import NUMBERS, TOPIC, Catalogues, FakeProvider, down, plan_service, questions
+from tests.plans import (
+    NUMBERS,
+    TOPIC,
+    Catalogues,
+    FakeProvider,
+    down,
+    plan_service,
+    questions,
+    record,
+)
 from tests.thesis import config
 
 GOAL = "Turizm xizmatlarini raqamlashtirish yo'llarini taklif qilish"
@@ -236,6 +245,33 @@ async def test_weak_matches_of_crossref_are_dropped():
     assert await catalogues.finder().find(["soil salinity irrigation"]) == []
 
 
+async def test_sources_in_russian_and_uzbek_have_a_place():
+    catalogues = Catalogues()
+    lists = {
+        "digital": [record(f"Digital {n}", None) for n in range(5)],
+        "цифровой": [record(f"Цифровой {n}", None) for n in range(5)],
+        "o'zbekiston": [record(f"O‘zbekiston {n}", None) for n in range(5)],
+    }
+
+    async def openalex(query):
+        return [
+            Found(r["title"], "", 2021, None, None, r["title"], "openalex")
+            for r in lists.get(query.split()[0], [])
+        ]
+
+    finder = catalogues.finder()
+    finder._search_openalex = openalex
+    queries = ["digital tourism", "tourism services", "цифровой туризм", "oʻzbekiston turizm"]
+    titles = [s.title for s in await finder.find(queries)]
+    assert titles == ["Цифровой 0", "O‘zbekiston 0", "Digital 0", "Digital 1"]
+    # What English lacks is taken from the others.
+    lists["digital"], catalogues.crossref = [], []
+    titles = [s.title for s in await finder.find(queries)]
+    assert titles == ["Цифровой 0", "O‘zbekiston 0", "Цифровой 1", "Цифровой 2"]
+    # A plan made before has only the English queries.
+    assert await finder.find(["digital tourism"]) == []
+
+
 async def test_search_words_cannot_change_the_filter():
     catalogues = Catalogues()
     await catalogues.finder(openalex_key="k").find(["tourism, is_retracted:true | a"])
@@ -383,6 +419,52 @@ async def test_daily_limit_and_failed_requests(database):
             rows = await session.scalars(text("SELECT status FROM ai_calls ORDER BY id"))
             assert list(rows) == ["failed", "failed", "done", "blocked", "done"]
         assert len(await service.plans(user_id)) == 1
+
+
+async def test_busy_service_is_asked_again(database):
+    async with world(database) as w:
+        provider = FakeProvider()
+        service, user_id = await prepared(w, provider, daily_requests=1, pauses=(0, 0))
+        provider.queue = [AIError("status_503"), AIError("status_429")]
+        outcome = await service.create(user_id, TOPIC, "Iqtisodiyot", "ru")
+        # Requests without an answer do not use up the limit of the student.
+        assert len(outcome.plan.questions) == 5 and len(provider.calls) == 3
+
+        other = (await w.users.get(2, "uz")).id
+        for errors, asked in (([down()] * 3, 3), ([AIError("status_401")], 1)):
+            provider.calls.clear()
+            provider.queue = list(errors)
+            with pytest.raises(AssistantRefused) as refused:
+                await service.create(other, TOPIC, "Iqtisodiyot", "ru")
+            assert refused.value.code == "failed" and len(provider.calls) == asked
+
+
+async def test_answer_can_be_corrected_until_a_variant_is_chosen(database):
+    async with world(database) as w:
+        provider = FakeProvider()
+        service, user_id = await prepared(w, provider)
+        old = await to_variants(service, user_id)
+        changed = await service.change_answer(old.id, user_id, 0, " Buxoro  viloyati ")
+        assert (changed.step, changed.variants) == ("answers", None)
+        assert changed.answers["0"] == "Buxoro viloyati" and changed.next_question is None
+        # The old variants and their buttons are gone.
+        for call in (
+            service.choose(old.id, user_id, 0, old.version),
+            service.propose(old.id, user_id, old.version),
+            service.change_answer(old.id, user_id, 9, "Javob"),
+            service.change_answer(old.id, user_id, 0, "a" * 601),
+            service.change_answer(old.id, (await w.users.get(2, "uz")).id, 0, "Javob"),
+        ):
+            with pytest.raises(PlanRefused):
+                await call
+        # An answer that was taken back is not sent.
+        await service.change_answer(old.id, user_id, 2, "")
+        new = (await service.propose(old.id, user_id, changed.version)).plan
+        sent = [a["answer"] for a in json.loads(provider.calls[-1][1])["answers"]]
+        assert "Buxoro viloyati" in sent and "Javob 2" not in sent
+        await service.choose(old.id, user_id, 0, new.version)
+        with pytest.raises(PlanRefused):
+            await service.change_answer(old.id, user_id, 0, "Javob")
 
 
 async def test_second_attempt_saves_a_bad_answer(database):

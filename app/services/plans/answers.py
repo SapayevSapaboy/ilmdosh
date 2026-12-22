@@ -57,7 +57,8 @@ class ParagraphGuide(BaseModel):
     number: str
     questions: list[str]
     evidence: list[str]
-    # Keywords in English: the first is narrow, the second is broad.
+    # Keywords: two in English, narrow and broad, then in Russian and in Uzbek.
+    # Older plans have only the English ones.
     search_queries: list[str]
 
 

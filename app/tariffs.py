@@ -21,6 +21,12 @@ class Tariff(_Strict):
     topics: int = Field(default=0, ge=0)
 
 
+class FreeFix(_Strict):
+    """One fixed file for every student, without new versions of it."""
+
+    enabled: bool = False
+
+
 class Fiscal(_Strict):
     """Data of the fiscal receipt. Used only when every value is filled in."""
 
@@ -37,6 +43,7 @@ class Tariffs(_Strict):
     fix: Tariff
     plan: Tariff
     bundle: Tariff
+    free_fix: FreeFix = FreeFix()
     fiscal: Fiscal = Fiscal()
 
     def get(self, name: str) -> Tariff:

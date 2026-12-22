@@ -155,15 +155,15 @@ class HeadingRule:
                 yield Finding("heading", "heading.unsure", Severity.UNCERTAIN, heading.index)
                 continue
             expected = levels[heading.level]
-            yield from _font(paragraph, "heading", expected.font, expected.size_pt)
-            yield from other_font(
-                context, heading.index, "heading", expected.font, expected.size_pt
-            )
+            for index in (heading.index, *heading.title_lines):
+                yield from required_font(context, index, "heading", expected.font, expected.size_pt)
             # "ATAMALAR" between numbered chapters is a title of its own kind.
             if not heading.is_summary and (heading.level > 1 or heading.index in chapters):
                 yield from self._format(context, heading, paragraph, expected)
         for start in context.structure.sections:
-            yield from other_font(context, start.index, "heading")
+            # "KIRISH" and the like are written as the chapters are.
+            level1 = formats.level1
+            yield from required_font(context, start.index, "heading", level1.font, level1.size_pt)
         yield from self._sequence(context)
 
     @staticmethod
@@ -241,20 +241,18 @@ def begins_page(context: Context, index: int) -> bool:
     return page is not None and previous_page is not None and page > previous_page
 
 
-def other_font(
-    context: Context,
-    index: int,
-    kind: str,
-    font: str | None = None,
-    size_pt: float | None = None,
+def required_font(
+    context: Context, index: int, kind: str, font: str | None, size_pt: float | None
 ) -> Iterator[Finding]:
-    """A hint for a place whose font the template does not name: it differs from the text.
+    """The font that the template names, or a hint where it names none.
 
-    The requirement is silent here, so the program neither calls it a mistake nor changes it.
+    Where the requirement is silent, a font that differs from the text is neither called a
+    mistake nor changed.
     """
     paragraph, body = context.document.blocks[index], context.config.body
     if not isinstance(paragraph, Paragraph):
         return
+    yield from _font(paragraph, kind, font, size_pt)
     missing = (None if font else body.font, None if size_pt else body.size_pt)
     for finding in _font(paragraph, kind, *missing):
         problem = finding.message_key.rpartition(".")[2]

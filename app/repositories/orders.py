@@ -8,6 +8,7 @@ from app.models.enums import FixStatus, NoticeKind, OrderStatus, PaymentStatus
 
 WORKING = (FixStatus.QUEUED, FixStatus.RUNNING)
 ACTIVE_FIX = (*WORKING, FixStatus.REVIEW)
+FREE = "free"
 
 
 class OrderRepository:
@@ -54,8 +55,20 @@ class OrderRepository:
         )
         return set(await self._session.scalars(query))
 
-    async def paid_orders(self, user_id: int, limit: int) -> list[Order]:
-        query = select(Order).where(Order.user_id == user_id, Order.paid_at.is_not(None))
+    async def free_is_used(self, document_id: int) -> bool:
+        """Whether the owner of the work has had a free file, or this very work has failed."""
+        owner = select(Document.user_id).where(Document.id == document_id).scalar_subquery()
+        query = select(Order.id).where(
+            Order.tariff == FREE,
+            Order.user_id == owner,
+            (Order.status != OrderStatus.CANCELLED) | (Order.document_id == document_id),
+        )
+        return await self._session.scalar(query.limit(1)) is not None
+
+    async def opened_orders(self, user_id: int, limit: int) -> list[Order]:
+        """Paid ones, and the free one unless it has failed."""
+        free = (Order.tariff == FREE) & (Order.status != OrderStatus.CANCELLED)
+        query = select(Order).where(Order.user_id == user_id, Order.paid_at.is_not(None) | free)
         return list(await self._session.scalars(query.order_by(Order.id.desc()).limit(limit)))
 
     async def outdated(self, status: OrderStatus, moment: datetime) -> list[int]:

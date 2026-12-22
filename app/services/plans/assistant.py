@@ -25,6 +25,9 @@ logger = logging.getLogger(__name__)
 ATTEMPTS = 2
 # Both attempts together. The student waits, and the bot keeps their other messages waiting.
 TOTAL_SECONDS = 220
+# Seconds before each new request to a service that is busy. Together they are longer than a
+# minute, since the free plans of the providers count requests by the minute.
+BUSY_PAUSES = (5, 20, 40)
 # What identifies a person has no use in a plan.
 _PERSONAL = re.compile(
     r"[\w.+-]+@[\w-]+\.[\w.]+|(?:https?://)?t\.me/\S+|(?<!\w)@\w{4,}"
@@ -87,9 +90,12 @@ class DatabaseCallLog:
 
 
 class PlanAssistant:
-    def __init__(self, provider: AIProvider, calls: CallLog) -> None:
+    def __init__(
+        self, provider: AIProvider, calls: CallLog, pauses: tuple[float, ...] = BUSY_PAUSES
+    ) -> None:
         self._provider = provider
         self._calls = calls
+        self._pauses = pauses
 
     async def close(self) -> None:
         await self._provider.close()
@@ -166,9 +172,11 @@ class PlanAssistant:
     ) -> T:
         message = json.dumps(_clean(data), ensure_ascii=False)
         schema = shape.model_json_schema()
-        for attempt in range(ATTEMPTS):
+        rejected, pauses = 0, iter(self._pauses)
+        while rejected < ATTEMPTS:
             call_id = await self._calls.start(user_id, step, self._provider)
-            system = prompts.system_prompt(task, lang, retry=attempt > 0)
+            system = prompts.system_prompt(task, lang, retry=rejected > 0)
+            pause = None
             status, used = AICallStatus.FAILED, (0, 0)
             try:
                 completion = await self._provider.complete(system, message, schema)
@@ -183,15 +191,22 @@ class PlanAssistant:
                 return answer
             except AIError as exc:
                 used = exc.input_tokens, exc.output_tokens
-                logger.error("AI request %s failed: %s", call_id, exc.code)
-                raise AssistantRefused("failed") from None
+                pause = next(pauses, None) if exc.is_temporary else None
+                if pause is None:
+                    logger.error("AI request %s failed: %s", call_id, exc.code)
+                    raise AssistantRefused("failed") from None
+                logger.warning("AI request %s will be repeated: %s", call_id, exc.code)
             except ValidationError:
+                rejected += 1
                 logger.warning("AI answer %s does not follow the schema", call_id)
             except guard.UnsafeAnswer as exc:
+                rejected += 1
                 # The text itself is never logged.
                 logger.warning("AI answer %s was blocked: %s", call_id, exc.code)
             finally:
                 await self._calls.finish(call_id, status, *used)
+            if pause is not None:
+                await asyncio.sleep(pause)
         raise AssistantRefused("blocked")
 
 

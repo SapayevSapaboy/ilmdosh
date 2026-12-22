@@ -131,11 +131,22 @@ def order_text(order: OrderView, view: CheckView, tariff: Tariff, lang: str) -> 
     return text
 
 
+def free_text(view: CheckView, lang: str) -> str:
+    fixed, remaining = fixable(view)
+    text = translate("bot.free_offer", lang).format(fixed=fixed, remaining=remaining)
+    if not view.source.approved:
+        text += "\n\n⚠️ " + translate("report.note_draft", lang)
+    return text
+
+
 def orders_text(orders: list[OrderView], lang: str) -> str:
     lines = [translate("bot.orders", lang)]
     for order in orders:
         state = translate(f"bot.order_{order.status.value}", lang)
-        if order.status == OrderStatus.DELIVERED:
+        if order.is_free:
+            ready = "free_working" if order.status == OrderStatus.PAID else "free_ready"
+            state = translate(f"bot.{ready}", lang)
+        elif order.status == OrderStatus.DELIVERED:
             state = state.format(count=order.attempts_left, until=_time(order.expires_at))
         lines.append(f"№{order.id}. {state}")
     return "\n\n".join(lines)
@@ -165,10 +176,14 @@ def fix_text(view: FixView) -> str:
         if view.error == "refunded":
             return reason
         advice = "fix_failed_refund" if view.is_first else "fix_failed_again"
+        if view.order.is_free:
+            advice = "free_failed"
         return f"{reason}\n\n{text(advice)}"
     if view.status == FixStatus.REVIEW:
         return text("fix_review")
     started = "fix_paid" if view.is_first else "fix_queued"
+    if view.order.is_free:
+        started = "free_queued"
     return text("fix_running" if view.status == FixStatus.RUNNING else started)
 
 
