@@ -731,6 +731,11 @@ async def test_refund_is_confirmed_by_the_administrator(database, dispatcher):
         assert (await w.payments.find("test", "t1")).status == "refunded"
         [again] = await admin.press(data, text=notice.text)
         assert uz("admin.already") in again.text
+        # The student is told only after the time to undo the mark.
+        await notifier.tick()
+        assert admin.telegram.sent[-1].chat_id == ADMIN
+        async with w.sessions.begin() as session:
+            await session.execute(text("UPDATE notices SET send_after = now() - interval '1 s'"))
         await notifier.tick()
         assert admin.telegram.sent[-1].chat_id == 7
         assert "49 000" in admin.telegram.sent[-1].text

@@ -64,6 +64,8 @@ class OrderRow:
 @dataclass(frozen=True)
 class OrderPage(OrderRow):
     fixes: list[Fix] = field(default_factory=list)
+    # Payments marked as returned whose student has not been told yet.
+    undoable: set[int] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -175,7 +177,8 @@ class Overview:
             if row is None:
                 return None
             payments = await repository.payments([order_id])
-            return OrderPage(*row, payments, await repository.fixes(order_id=order_id))
+            undoable = await repository.undoable_refunds(order_id)
+            return OrderPage(*row, payments, await repository.fixes(order_id=order_id), undoable)
 
     async def failures(self, kind: str) -> list[Failure]:
         """The newest first. kind is one of ERROR_FILTERS."""

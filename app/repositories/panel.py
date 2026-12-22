@@ -17,6 +17,7 @@ from app.models import (
     Document,
     FileAccess,
     Fix,
+    Notice,
     Order,
     Payment,
     Template,
@@ -28,6 +29,7 @@ from app.models import (
 from app.models.enums import (
     CheckStatus,
     FixStatus,
+    NoticeKind,
     OrderStatus,
     PaymentStatus,
     RequestStatus,
@@ -156,6 +158,16 @@ class PanelRepository:
         query = select(Order, User.telegram_id).join(User, User.id == Order.user_id)
         row = (await self._session.execute(query.where(Order.id == order_id))).one_or_none()
         return tuple(row) if row else None
+
+    async def undoable_refunds(self, order_id: int) -> set[int]:
+        """Payments whose notice of the returned money still waits."""
+        query = select(Notice.payment_id).where(
+            Notice.order_id == order_id,
+            Notice.kind == NoticeKind.STUDENT_REFUNDED,
+            Notice.sent_at.is_(None),
+            Notice.send_after > func.now(),
+        )
+        return set(await self._session.scalars(query)) - {None}
 
     async def payments(self, order_ids: list[int]) -> list[Payment]:
         query = select(Payment).where(Payment.order_id.in_(order_ids))

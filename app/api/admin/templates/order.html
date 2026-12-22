@@ -31,6 +31,13 @@
     <button>Qaytarildi deb belgilash</button>
   </form>
   {% else %}<p>Qaytarishni admin belgilaydi.</p>{% endif %}{% endif %}
+  {% if payment.id in page.undoable and user.is_admin %}
+  <form method="post" action="/admin/payments/{{ payment.id }}/undo">
+    {{ m.csrf(user) }}{{ m.hidden("order_id", order.id) }}
+    <p>Talabaga xabar hali yuborilmagan: belgilangandan keyin {{ undo_minutes }} daqiqa kutiladi. Adashib belgilangan bo'lsa, bekor qiling.</p>
+    <button class="plain">Bekor qilish</button>
+  </form>
+  {% endif %}
 </div>
 {% else %}<p>To'lov bo'lmagan.</p>{% endfor %}
 <h2>Fayllar</h2>
@@ -43,6 +50,8 @@
   {% if user.is_admin %}
   <form method="post" action="/admin/fixes/{{ fix.id }}/decide">
     {{ m.csrf(user) }}{{ m.hidden("order_id", order.id) }}
+    <p>Qarorni ortga qaytarib bo'lmaydi: rad etilsa, tuzatilgan fayl o'chiriladi.</p>
+    {{ m.sure("Faylni ko'rib, qaror qildim") }}
     <button name="decision" value="allow">Ha, fayl berilsin</button>
     <button class="danger" name="decision" value="reject">Boshqa ish, rad etilsin</button>
   </form>

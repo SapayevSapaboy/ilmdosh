@@ -31,6 +31,16 @@ def change_status(order: Order, status: OrderStatus) -> None:
         order.fingerprint = None  # It is not needed any more.
 
 
+def undo_refund(order: Order) -> None:
+    """The administrator marked the money as returned by mistake.
+
+    Only an order that waited for its money is closed by that mark, so it waits again.
+    """
+    if order.status != S.REFUNDED:
+        raise TransitionError(f"{order.status} was not refunded")
+    order.status = S.REFUND_PENDING
+
+
 def reopen(order: Order) -> None:
     """The file that was paid for is tried again, so the money is not returned yet."""
     if order.status != S.REFUND_PENDING or order.paid_at is None:

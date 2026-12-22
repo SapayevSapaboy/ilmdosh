@@ -165,6 +165,7 @@ async def test_operator_cannot_do_the_work_of_an_administrator(database):
             "/templates/1/approve",
             "/universities/1",
             "/payments/1/refunded",
+            "/payments/1/undo",
             "/fixes/1/decide",
         ):
             answer = await operator.post(path, sure="yes", decision="allow")

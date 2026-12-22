@@ -127,11 +127,51 @@ async def test_refund_is_marked_once(database):
         answer = await boss.post("/payments/1/refunded", order_id=order_id)
         assert answer.status_code == 409  # The box is not ticked.
         form = {"order_id": order_id, "sure": "yes"}
-        assert "talabaga xabar boradi" in plain(await boss.post("/payments/1/refunded", **form))
+        assert "10 daqiqadan keyin" in plain(await boss.post("/payments/1/refunded", **form))
         assert "avval hal qilingan" in plain(await boss.post("/payments/1/refunded", **form))
         rows = await p.rows("SELECT actor, action FROM audit_log WHERE object_type = 'payment'")
         assert rows == [("panel:boss", "payment.refunded")]
         assert await p.rows("SELECT status FROM orders") == [("refunded",)]
+
+
+async def test_refund_mark_is_undone_before_the_student_is_told(database):
+    async with panel(database) as p:
+        w, order_id = p.w, await failed_first(p)
+        operator, boss = await p.entered("op", AdminRole.OPERATOR), await p.entered()
+        form = {"order_id": order_id, "sure": "yes"}
+        await boss.post("/payments/1/refunded", **form)
+
+        # The student is not told during the first minutes.
+        assert await student_notices(w) == []
+        assert "Bekor qilish" in plain(await boss.get(f"/orders/{order_id}"))
+        assert "Bekor qilish" not in plain(await operator.get(f"/orders/{order_id}"))
+        assert "faqat admin" in plain(await operator.post("/payments/1/undo", order_id=order_id))
+        page = await boss.post("/payments/1/undo", order_id=order_id)
+        assert "talabaga hech narsa yuborilmadi" in plain(page)
+        assert await p.rows("SELECT status, cancelled_at FROM payments") == [
+            ("refund_pending", None)
+        ]
+        assert await p.rows("SELECT status FROM orders") == [("refund_pending",)]
+        assert await p.rows("SELECT kind FROM notices WHERE kind = 'student_refunded'") == []
+        assert "Qaytarildi deb belgilash" in plain(page)
+        assert "avval hal qilingan" not in plain(page)
+
+        # Marked again, and the time has passed: the student is told and it stays.
+        await boss.post("/payments/1/refunded", **form)
+        await p.change("UPDATE notices SET send_after = now() - interval '1 second'")
+        assert len(await student_notices(w)) == 1
+        assert "Bekor qilish" not in plain(await boss.get(f"/orders/{order_id}"))
+        assert "Bekor qilib bo'lmaydi" in plain(
+            await boss.post("/payments/1/undo", order_id=order_id)
+        )
+        assert await p.rows("SELECT status FROM orders") == [("refunded",)]
+        rows = await p.rows("SELECT action FROM audit_log WHERE object_type = 'payment'")
+        assert rows == [("payment.refunded",), ("payment.refund_undone",), ("payment.refunded",)]
+
+
+async def student_notices(w) -> list[str]:
+    found = [await w.notices.view(i) for i in await w.notices.unsent(with_admin=False)]
+    return [view.kind for view in found if view.kind == "student_refunded"]
 
 
 async def test_review_is_decided(database):
@@ -147,7 +187,13 @@ async def test_review_is_decided(database):
         fix_id = await w.fixes.submit(order_id, 1, 5, b"other")
         await w.fixer.process(fix_id)
         assert "10%" in plain(await boss.get(f"/orders/{order_id}"))
+        # The file is deleted when rejected, so the box must be ticked.
         page = await boss.post(f"/fixes/{fix_id}/decide", decision="reject", order_id=order_id)
+        assert page.status_code == 409
+        assert await p.rows(f"SELECT status FROM fixes WHERE id = {fix_id}") == [("review",)]
+        page = await boss.post(
+            f"/fixes/{fix_id}/decide", decision="reject", order_id=order_id, sure="yes"
+        )
         assert "Qaror saqlandi" in plain(page)
         assert await p.rows(f"SELECT error FROM fixes WHERE id = {fix_id}") == [("other_work",)]
         # A decision is not an error, so it cannot be repeated.

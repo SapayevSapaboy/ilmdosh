@@ -46,6 +46,7 @@ async def start(request_id: int, user: User, _: Form, panel: PanelDep) -> Respon
 
 @router.post("/{request_id}/finish")
 async def finish(request_id: int, user: User, form: Form, panel: PanelDep) -> Response:
+    ensure_sure(form)  # The student is told at once.
     action = panel.requests.finish(request_id, number(form, "university_id") or 0, user.actor)
     return await act(action, f"/admin/requests/{request_id}", "request_closed")
 

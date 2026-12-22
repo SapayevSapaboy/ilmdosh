@@ -22,8 +22,9 @@
   {{ m.csrf(user) }}
   <p>OTM shabloni tayyor bo'lgach, uni tanlang. Bot talabaga xabar yuboradi.</p>
   <div class="row"><label class="wide"><span>Qo'shilgan OTM</span><select name="university_id" required><option value="">tanlang</option>
-    {% for one in usable %}<option value="{{ one.id }}">{{ one.name }}</option>{% endfor %}</select></label>
-  <button>Bajarildi, talabaga aytish</button></div>
+    {% for one in usable %}<option value="{{ one.id }}">{{ one.name }}</option>{% endfor %}</select></label></div>
+  {{ m.sure("To'g'ri OTM tanlandi, talabaga xabar yuborilsin") }}
+  <p><button>Bajarildi, talabaga aytish</button></p>
 </form>
 <form method="post" action="/admin/requests/{{ item.id }}/reject" class="action">
   {{ m.csrf(user) }}

@@ -16,12 +16,14 @@ from app.models.enums import FixStatus, NoticeKind, OrderStatus, PaymentStatus
 from app.queue import WorkQueue
 from app.repositories.orders import OrderRepository
 from app.services.limits import utc_now
-from app.services.order_status import change_status
+from app.services.order_status import change_status, undo_refund
 from app.services.orders import PAYMENT_TIME
 from app.tariffs import Tariffs
 
 logger = logging.getLogger(__name__)
 
+# The time in which the administrator can take back "the money is returned".
+UNDO_TIME = timedelta(minutes=10)
 # The reason that Payme uses for a transaction that nobody has finished in time.
 REASON_TIMEOUT = 4
 HELD = (PaymentStatus.PAID, PaymentStatus.REFUND_PENDING)
@@ -192,11 +194,39 @@ class PaymentService:
             payment = await repository.payment_by_id(payment_id)
             if payment.status != PaymentStatus.REFUND_PENDING:
                 return False
-            await _refund(repository, payment, order)
+            await _refund(repository, payment, order, delay=UNDO_TIME)
             await repository.add(
                 AuditLog(
                     actor=actor,
                     action="payment.refunded",
+                    object_type="payment",
+                    object_id=str(payment_id),
+                )
+            )
+            return True
+
+    async def undo_refund(self, payment_id: int, actor: str) -> bool:
+        """Take back "the money is returned" while the student has not been told."""
+        async with self._sessions.begin() as session:
+            repository = OrderRepository(session)
+            payment = await repository.payment_by_id(payment_id)
+            if payment is None:
+                return False
+            order = await repository.locked(payment.order_id)
+            payment = await repository.payment_by_id(payment_id)
+            notice = await repository.waiting_notice(NoticeKind.STUDENT_REFUNDED, payment_id)
+            if payment.status != PaymentStatus.REFUNDED or notice is None:
+                return False
+            if await repository.refunded_fixes(order.id):
+                return False  # A file that was being fixed has been stopped and cannot go on.
+            await repository.delete(notice)
+            payment.status, payment.cancelled_at = PaymentStatus.REFUND_PENDING, None
+            if order.status == OrderStatus.REFUNDED:
+                undo_refund(order)
+            await repository.add(
+                AuditLog(
+                    actor=actor,
+                    action="payment.refund_undone",
                     object_type="payment",
                     object_id=str(payment_id),
                 )
@@ -239,7 +269,12 @@ async def _locked(
     return repository, payment, order
 
 
-async def _refund(repository: OrderRepository, payment: Payment, order: Order) -> None:
+async def _refund(
+    repository: OrderRepository,
+    payment: Payment,
+    order: Order,
+    delay: timedelta | None = None,
+) -> None:
     payment.status, payment.cancelled_at = PaymentStatus.REFUNDED, utc_now()
     # The order stays open while another payment of it is kept.
     if not await repository.payments(order.id, *HELD):
@@ -247,9 +282,9 @@ async def _refund(repository: OrderRepository, payment: Payment, order: Order) -
         if fix := await repository.active_fix(order.id):
             fix.status, fix.error = FixStatus.FAILED, "refunded"
             fix.finished_at = utc_now()
-    await repository.add(
-        Notice(kind=NoticeKind.STUDENT_REFUNDED, order_id=order.id, payment_id=payment.id)
-    )
+    notice = Notice(kind=NoticeKind.STUDENT_REFUNDED, order_id=order.id, payment_id=payment.id)
+    notice.send_after = utc_now() + delay if delay else None
+    await repository.add(notice)
 
 
 def is_outdated(payment: Payment | PaymentView) -> bool:

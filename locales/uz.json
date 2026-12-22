@@ -437,7 +437,7 @@
   "notice.admin_refund": "⚠️ Pul qaytarish kerak\n\nBuyurtma: №{order}\nTo'lov: {provider}, {reference}\nSumma: {amount} so'm\nTalaba ID: {student}\n\n{provider} kabinetida pulni qaytaring, so'ng tugmani bosing.",
   "notice.admin_refunded": "{provider} pul qaytarilganini bildirdi.\n\nBuyurtma: №{order}\nTo'lov: {reference}\nSumma: {amount} so'm",
   "notice.admin_review": "⚠️ Yangi fayl to'langan ishga kam o'xshaydi\n\nBuyurtma: №{order}\nO'xshashlik: {similarity}%\nTalaba ID: {student}\n\nShu ishning versiyasimi?",
-  "admin.refund_sure": "✅ Pul qaytarilgan deb belgilandi, talabaga xabar boradi.",
+  "admin.refund_sure": "✅ Pul qaytarilgan deb belgilandi. Talabaga xabar 10 daqiqadan keyin boradi. Adashgan bo'lsangiz, shungacha panelda buyurtma sahifasida bekor qiling.",
   "admin.allow": "✅ Ruxsat berildi, fayl talabaga yuboriladi.",
   "admin.reject": "❌ Rad etildi, urinish talabaga qaytarildi.",
   "admin.already": "Bu masala avval hal qilingan.",

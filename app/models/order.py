@@ -140,3 +140,5 @@ class Notice(CreatedAtMixin, Base):
     payment_id: Mapped[int | None] = mapped_column(ForeignKey("payments.id"))
     fix_id: Mapped[int | None] = mapped_column(ForeignKey("fixes.id", ondelete="CASCADE"))
     sent_at: Mapped[datetime | None] = mapped_column(index=True)
+    # Not sent before this moment, so that the administrator can still undo the change.
+    send_after: Mapped[datetime | None]

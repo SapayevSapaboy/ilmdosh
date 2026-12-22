@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AuditLog, Document, Fix, Notice, Order, Payment, User
@@ -19,6 +19,10 @@ class OrderRepository:
 
     async def add(self, entity: Order | Payment | Fix | Notice | AuditLog | Document) -> None:
         self._session.add(entity)
+        await self._session.flush()
+
+    async def delete(self, entity: Notice) -> None:
+        await self._session.delete(entity)
         await self._session.flush()
 
     async def locked(self, order_id: int) -> Order | None:
@@ -134,8 +138,26 @@ class OrderRepository:
     # Notices
 
     async def unsent_notices(self, kinds: list[str], limit: int) -> list[int]:
-        query = select(Notice.id).where(Notice.sent_at.is_(None), Notice.kind.in_(kinds))
+        query = select(Notice.id).where(
+            Notice.sent_at.is_(None),
+            Notice.kind.in_(kinds),
+            or_(Notice.send_after.is_(None), Notice.send_after <= func.now()),
+        )
         return list(await self._session.scalars(query.order_by(Notice.id).limit(limit)))
+
+    async def waiting_notice(self, kind: NoticeKind, payment_id: int) -> Notice | None:
+        """A notice about the payment that still waits before it is sent."""
+        query = select(Notice).where(
+            Notice.kind == kind,
+            Notice.payment_id == payment_id,
+            Notice.sent_at.is_(None),
+            Notice.send_after > func.now(),
+        )
+        return (await self._session.scalars(query)).first()
+
+    async def refunded_fixes(self, order_id: int) -> list[Fix]:
+        query = select(Fix).where(Fix.order_id == order_id, Fix.error == "refunded")
+        return list(await self._session.scalars(query))
 
     async def drop_unsent(self, kind: NoticeKind, payment_id: int) -> None:
         query = delete(Notice).where(

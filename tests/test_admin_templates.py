@@ -209,7 +209,7 @@ async def test_new_university_without_a_programmer(database):
         assert job.config.sections[0].min_pages == 60
 
         # The student is not told before an administrator approves it.
-        answer = await operator.post("/requests/1/finish", university_id="1")
+        answer = await operator.post("/requests/1/finish", university_id="1", sure="yes")
         assert "ishlaydigan shabloni yo'q" in plain(answer)
         boss = await p.entered()
         state = FormReader((await boss.get(f"/templates/{template_id}")).text).values["state"]
@@ -223,7 +223,10 @@ async def test_new_university_without_a_programmer(database):
         await w.processor.process(check_id)
         assert w.engine.jobs[-1].config.page.margins.left_mm == 30
 
-        page = await operator.post("/requests/1/finish", university_id="1")
+        # The student is told at once, so the box must be ticked.
+        answer = await operator.post("/requests/1/finish", university_id="1")
+        assert answer.status_code == 409 and await w.notices.unsent(with_admin=False) == []
+        page = await operator.post("/requests/1/finish", university_id="1", sure="yes")
         assert "So'rov yopildi" in plain(page)
         (notice_id,) = await w.notices.unsent(with_admin=False)
         view = await w.notices.view(notice_id)
