@@ -61,6 +61,8 @@ docker compose exec api python -m app.create_admin ali --disable    # hisobni yo
 
 **Yangi OTM qo'shish.** "Shablonlar" > "Yangi OTM qo'shish", talab hujjatidagi qiymatlarni kiriting, hujjatda yo'qlarini bo'sh qoldiring. Keyin namuna faylda tekshirib ko'ring va tasdiqlang. OTM so'rovdan kelgan bo'lsa, so'rov sahifasida "Bajarildi" ni bossangiz, bot talabaga aytadi.
 
+**Umumiy talabni tasdiqlash.** "Shablonlar" > "Umumiy talab" > kerakli til. Tahrirlash sahifasida talab hujjatining nomi va sanasini kiriting, qiymatlarni hujjat bilan solishtiring va "Tasdiqlash" ni bosing. Har til alohida tasdiqlanadi. Shundan keyin hisobotlarda "talab hali tasdiqlanmagan" degan ogohlantirish chiqmaydi.
+
 **Talaba fayli** faqat u botda ruxsat bergach ochiladi. Ruxsat 3 kun amal qiladi, talaba uni bekor qila oladi, har ochish jurnalga yoziladi.
 
 Kompyuterdagi panelni internetga ochmang. Serverda u HTTPS orqali ochiladi: [docs/RUNBOOK.md](docs/RUNBOOK.md).

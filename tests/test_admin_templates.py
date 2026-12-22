@@ -1,6 +1,7 @@
 """Requirements edited in the panel: the form, versions, trials, approval, requests of students."""
 
 import re
+from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pytest
 from app.api.admin import labels
 from app.load_template import read_template
 from app.models.enums import AdminRole, CheckStatus
+from app.repositories.templates import TemplateRepository
 from app.services.admin.template_form import (
     GROUPS,
     SECTION_FIELDS,
@@ -18,6 +20,7 @@ from app.services.admin.template_form import (
     to_form,
 )
 from app.services.processing import EngineResult
+from app.services.templates import TemplateService
 from app.services.trials import KEEP_TIME
 from docengine.template import Lang, SectionKey, TemplateConfig
 from tests.fakes import docx
@@ -315,7 +318,8 @@ async def test_approval_is_protected(database):
         boss = await p.entered()
         no_source = await p.w.add_template("Birinchi", approve=False, source_date=None)
         common = await p.w.add_template(None, approve=False)
-        assert "state" not in FormReader((await boss.get(f"/templates/{common}")).text).values
+        page = await boss.get(f"/templates/{common}")
+        assert "state" in FormReader(page.text).values and "umumiy talab" in plain(page)
         template = await p.w.add_template("Ikkinchi", approve=False)
         form = FormReader((await boss.get(f"/templates/{no_source}/edit")).text).values
         answer = await boss.post(f"/templates/{no_source}/approve", state=form["state"], sure="yes")
@@ -327,6 +331,30 @@ async def test_approval_is_protected(database):
         await boss.post(f"/templates/{common}/approve", state=form["state"], sure="yes")
         rows = await p.rows("SELECT id FROM templates WHERE status = 'approved'")
         assert rows == [(common,)]
+
+
+async def test_common_requirement_is_approved_in_the_panel(database):
+    """Entering the date and approving does not make the bot ask for the university again."""
+    config = read_template(Path("templates/umumiy.uz-latn.yaml")).config.model_dump(mode="json")
+    async with panel(database) as p:
+        boss = await p.entered()
+        common = await p.w.add_template(None, approve=False, source_date=None, config=config)
+        await p.w.add_template("Osiyo", approve=False, config=config)
+
+        async def matters() -> bool:
+            async with p.w.sessions() as session:
+                return await TemplateService(TemplateRepository(session), True).university_matters()
+
+        assert not await matters()
+        page = await boss.get(f"/templates/{common}")
+        assert "sanasini kiriting" in plain(page)
+        answer = await edit(boss, common, source_date="2025-06-01")
+        assert answer.status_code == 200 and number_in(answer) == common
+        form = FormReader((await boss.get(f"/templates/{common}")).text).values
+        await boss.post(f"/templates/{common}/approve", state=form["state"], sure="yes")
+        rows = await p.rows(f"SELECT status, source_date FROM templates WHERE id = {common}")
+        assert rows == [("approved", date(2025, 6, 1))]
+        assert not await matters()
 
 
 async def test_universities_are_not_repeated(database):

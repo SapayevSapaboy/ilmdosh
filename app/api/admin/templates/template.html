@@ -54,8 +54,9 @@
 </form>
 {% for trial in page.trials %}{% include "_trial.html" %}{% endfor %}
 
-{% if template.status == "draft" and page.is_latest and page.university %}
+{% if template.status == "draft" and page.is_latest %}
 <h2>Tasdiqlash</h2>
+{% if not page.university %}<p>Bu umumiy talab: OTM shabloni bo'lmagan barcha talabalar shu bo'yicha tekshiriladi. Tasdiqlangach, hisobotlardagi "talab hali tasdiqlanmagan" ogohlantirishi chiqmaydi.</p>{% endif %}
 {% if not user.is_admin %}<p>Shablonni faqat admin tasdiqlaydi.</p>
 {% elif not template.source_name or not template.source_date %}<p class="note wait">Avval tahrirlash sahifasida talab manbasi va sanasini kiriting.</p>
 {% else %}
