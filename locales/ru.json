@@ -475,5 +475,7 @@
   "admin.support_sent": "✅ Ответ отправлен студенту.",
   "admin.support_failed": "Ответ не доставлен: возможно, студент остановил бот.",
   "admin.support_text_only": "Ответ может быть только текстом.",
-  "admin.daily_report": "📊 Отчёт за день, {day}\n\n👤 Новые пользователи: {joined}\n🟢 Пользовались ботом сегодня: {active}\n🚫 Остановили бота: {left}\n\n📄 Проверки: {checks} (с ошибкой: {failed})\n🧭 Новые планы: {plans}\n✉️ Вопросы команде: {questions}\n💳 Оплаты: {orders}, {revenue} сум"
+  "admin.daily_report": "📊 Отчёт за день, {day}\n\n👤 Новые пользователи: {joined}\n🟢 Пользовались ботом сегодня: {active}\n🚫 Остановили бота: {left}\n\n📄 Проверки: {checks} (с ошибкой: {failed})\n🧭 Новые планы: {plans}\n✉️ Вопросы команде: {questions}\n💳 Оплаты: {orders}, {revenue} сум",
+  "bot.report_named": "{name} - otchet.pdf",
+  "bot.changes_named": "{name} - izmeneniya.docx"
 }

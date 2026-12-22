@@ -151,7 +151,8 @@ async def receive_new_version(
     progress = await message.answer(t("bot.status_loading"))
     try:
         data = await download(bot, message.document)
-        await services.fixes.submit(order_id, user.id, progress.message_id, data)
+        name = message.document.file_name
+        await services.fixes.submit(order_id, user.id, progress.message_id, data, name)
     except FixRefused as exc:
         await progress.edit_text(t(f"bot.upload_{exc.code}"))
     except Exception as exc:

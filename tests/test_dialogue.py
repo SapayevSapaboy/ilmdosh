@@ -668,6 +668,7 @@ async def test_buying_a_fixed_file(database, dispatcher):
         await w.processor.process(w.queue.ids[0])
         await ProgressNotifier(s.bot, services).tick()
         report = s.telegram.sent[-1]
+        assert report.document.filename == "ish - hisobot.pdf"
         buy = uz("button.buy", price="49 000")
         assert list(buttons(report)) == ["Ha", "Yo'q", buy, uz("button.complain")]
         [thanks] = await s.press(buttons(report)["Ha"])
@@ -693,6 +694,7 @@ async def test_buying_a_fixed_file(database, dispatcher):
         assert isinstance(done, EditMessageText) and ": 5 ta" in done.text
         assert isinstance(files, SendMediaGroup)
         assert [m.media.data for m in files.media] == [b"PK fixed", b"PK changes"]
+        assert [m.media.filename for m in files.media] == ["ish.docx", "ish - ozgarishlar.docx"]
 
         # A new version.
         [ask] = await s.press(next(iter(buttons(done).values())))
@@ -704,6 +706,8 @@ async def test_buying_a_fixed_file(database, dispatcher):
         await w.fixer.process(w.queue.fixes[1])
         await notifier.tick()
         assert isinstance(s.telegram.sent[-1], SendMediaGroup)
+        # The new version has its own name.
+        assert s.telegram.sent[-1].media[0].media.filename == "ish2.docx"
 
         works, orders = await s.write(uz("button.works"))
         assert uz("button.fix_work", number=1) not in buttons(works)

@@ -21,6 +21,7 @@ from aiogram.types import BufferedInputFile, InputMediaDocument
 
 from app.bot import keyboards
 from app.bot.context import Services
+from app.bot.file_names import changes_name, fixed_name, report_name
 from app.bot.messages import fix_text, notice_text, status_text
 from app.i18n import DEFAULT_LANG, translate
 from app.logs import log_failure
@@ -154,7 +155,7 @@ class ProgressNotifier(Notifier):
         markup = keyboards.report(view.id, view.lang, self._services.price_for(view), free)
         await self._bot.send_document(
             view.telegram_id,
-            BufferedInputFile(report, translate("bot.report_file", view.lang)),
+            BufferedInputFile(report, report_name(view.file_name, view.lang)),
             caption=translate("bot.ask_useful", view.lang),
             reply_markup=markup,
         )
@@ -189,9 +190,9 @@ class FixNotifier(Notifier):
 
 
 def fixed_files(view: FixView, fixed: bytes, changes: bytes) -> list[InputMediaDocument]:
-    names = ("bot.fixed_file", "bot.changes_file")
+    names = (fixed_name(view.file_name, view.lang), changes_name(view.file_name, view.lang))
     return [
-        InputMediaDocument(media=BufferedInputFile(data, translate(name, view.lang)))
+        InputMediaDocument(media=BufferedInputFile(data, name))
         for name, data in zip(names, (fixed, changes), strict=True)
     ]
 

@@ -7,6 +7,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, Message
 
 from app.bot import keyboards
 from app.bot.context import Services, Texts, edit
+from app.bot.file_names import report_name
 from app.bot.keyboards import AnswerButton, WorkButton
 from app.bot.messages import money, orders_text, work_text, works_text
 from app.models.enums import CheckStatus
@@ -52,7 +53,9 @@ async def send_report(
         await callback.answer(t("bot.work_gone"), show_alert=True)
         return
     await callback.answer()
-    report = BufferedInputFile(await services.checks.report(view), t("bot.report_file"))
+    report = BufferedInputFile(
+        await services.checks.report(view), report_name(view.file_name, t.lang)
+    )
     markup = keyboards.complaint(view.id, t.lang)
     await callback.message.answer_document(report, reply_markup=markup)
 

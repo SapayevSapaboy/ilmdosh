@@ -16,6 +16,8 @@ class Document(CreatedAtMixin, Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     template_id: Mapped[int] = mapped_column(ForeignKey("templates.id"))
     file_key: Mapped[str] = mapped_column(String(300))
+    # As the student named the file. It may hold a name, so it goes with the work.
+    file_name: Mapped[str | None] = mapped_column(String(255))
     # Unknown until the worker has parsed the file.
     text_hash: Mapped[str | None] = mapped_column(String(64))
     delete_at: Mapped[datetime] = mapped_column(index=True)

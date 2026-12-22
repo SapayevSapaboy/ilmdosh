@@ -267,7 +267,9 @@ async def receive_file(
     progress = await message.answer(t("bot.status_loading"))
     try:
         data = await download(bot, document)
-        await services.checks.submit(user.id, template_id, progress.message_id, data)
+        await services.checks.submit(
+            user.id, template_id, progress.message_id, data, document.file_name
+        )
     except CheckRefused as exc:
         await progress.edit_text(t(f"bot.refused_{exc.code}"))
     except Exception as exc:

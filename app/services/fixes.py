@@ -15,6 +15,7 @@ from app.repositories.orders import OrderRepository
 from app.services.audit import write_audit
 from app.services.checks import KEEP_DAYS, CheckService
 from app.services.limits import utc_now
+from app.services.names import clean_name
 from app.services.order_status import change_status, reopen
 from app.services.orders import OrderView, order_view
 from app.services.refused import Refused
@@ -47,6 +48,7 @@ class FixView:
     changes_key: str | None
     message_id: int | None
     delete_at: datetime
+    file_name: str | None = None
 
 
 class FixService:
@@ -84,7 +86,9 @@ class FixService:
         except Exception as exc:
             log_failure(logger, f"Queueing of fix {fix_id}", exc)
 
-    async def submit(self, order_id: int, user_id: int, message_id: int, data: bytes) -> int:
+    async def submit(
+        self, order_id: int, user_id: int, message_id: int, data: bytes, name: str | None = None
+    ) -> int:
         """Send the next version of the paid work."""
         async with self._sessions.begin() as session:
             repository = OrderRepository(session)
@@ -95,6 +99,7 @@ class FixService:
                 user_id=user_id,
                 template_id=order.template_id,
                 file_key=f"documents/{uuid.uuid4().hex}/source",
+                file_name=clean_name(name),
                 delete_at=utc_now() + timedelta(days=KEEP_DAYS),
             )
             await repository.add(document)
@@ -142,6 +147,7 @@ class FixService:
                 changes_key=fix.changes_key,
                 message_id=fix.message_id,
                 delete_at=document.delete_at,
+                file_name=document.file_name,
             )
 
     async def files(self, view: FixView) -> tuple[bytes, bytes]:

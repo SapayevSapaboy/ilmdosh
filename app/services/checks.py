@@ -19,6 +19,7 @@ from app.repositories.users import UserRepository
 from app.services.audit import write_audit
 from app.services.catalog import source_of
 from app.services.limits import DailyLimit, utc_now
+from app.services.names import clean_name
 from app.services.order_status import change_status
 from app.services.refused import Refused
 from app.services.reports import SHOWN_PLACES, TemplateSource
@@ -61,6 +62,7 @@ class CheckView:
     source: TemplateSource
     created_at: datetime
     delete_at: datetime
+    file_name: str | None = None
     issues: list[Issue] = field(default_factory=list)
 
     @property
@@ -95,7 +97,14 @@ class CheckService:
         if not await self._limit.left(user_id):
             raise CheckRefused("limit")
 
-    async def submit(self, user_id: int, template_id: int, message_id: int, data: bytes) -> int:
+    async def submit(
+        self,
+        user_id: int,
+        template_id: int,
+        message_id: int,
+        data: bytes,
+        name: str | None = None,
+    ) -> int:
         await self.ensure_allowed(user_id)
         key = f"documents/{uuid.uuid4().hex}/source"
         if not await self._limit.take(user_id, key):
@@ -104,6 +113,7 @@ class CheckService:
             user_id=user_id,
             template_id=template_id,
             file_key=key,
+            file_name=clean_name(name),
             delete_at=utc_now() + timedelta(days=KEEP_DAYS),
         )
         try:
@@ -175,6 +185,7 @@ class CheckService:
                 source=await source_of(template, TemplateRepository(session)),
                 created_at=check.created_at,
                 delete_at=document.delete_at,
+                file_name=document.file_name,
                 issues=[from_row(issue) for issue in await repository.issues(check_id)],
             )
 
