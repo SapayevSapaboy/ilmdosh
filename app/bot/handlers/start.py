@@ -1,9 +1,10 @@
 """Language, consent and the main menu."""
 
 from aiogram import F, Router
+from aiogram.enums import ChatMemberStatus, ChatType
 from aiogram.filters import Command, CommandStart, or_f
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, ChatMemberUpdated, Message
 
 from app.bot import keyboards
 from app.bot.context import PUBLIC, Services, Texts, ask_language, edit
@@ -51,9 +52,17 @@ async def answer_consent(
         await edit(callback, t("bot.consent_refused"), keyboards.consent(t.lang))
         return
     if not user.consented:
-        await services.users.give_consent(user.id)
+        await services.users.give_consent(user.id, callback.from_user.username)
     await edit(callback, t("bot.consent_given"))
     await callback.message.answer(t("bot.menu"), reply_markup=keyboards.main_menu(t.lang))
+
+
+@router.my_chat_member(F.chat.type == ChatType.PRIVATE)
+async def membership(event: ChatMemberUpdated, services: Services) -> None:
+    """Telegram tells when the student stops the bot and when they start it again."""
+    status = event.new_chat_member.status
+    left = status in (ChatMemberStatus.KICKED, ChatMemberStatus.LEFT)
+    await services.users.set_left(event.from_user.id, left)
 
 
 @router.message(Command("cancel"))

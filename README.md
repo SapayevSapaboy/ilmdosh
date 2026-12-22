@@ -57,7 +57,7 @@ docker compose exec api python -m app.create_admin ali --disable    # hisobni yo
 | Talabadan faylni ochishga ruxsat so'rash | ha | ha |
 | Shablonni tasdiqlash, OTM ma'lumotini o'zgartirish | yo'q | ha |
 | Pul qaytarilganini belgilash, to'langan ishni qayta boshlash, fayl bo'yicha qaror | yo'q | ha |
-| Statistika va amallar jurnali | yo'q | ha |
+| Foydalanuvchilar, statistika va amallar jurnali | yo'q | ha |
 
 **Yangi OTM qo'shish.** "Shablonlar" > "Yangi OTM qo'shish", talab hujjatidagi qiymatlarni kiriting, hujjatda yo'qlarini bo'sh qoldiring. Keyin namuna faylda tekshirib ko'ring va tasdiqlang. OTM so'rovdan kelgan bo'lsa, so'rov sahifasida "Bajarildi" ni bossangiz, bot talabaga aytadi.
 

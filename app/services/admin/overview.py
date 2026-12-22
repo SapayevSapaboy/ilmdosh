@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from app.db import Sessions
-from app.models import AuditLog, Check, Complaint, Document, FileAccess, Fix, Order, Payment
+from app.models import AuditLog, Check, Complaint, Document, FileAccess, Fix, Order, Payment, User
 from app.models.enums import CheckStatus, FixStatus, OrderStatus, PaymentStatus
 from app.repositories.panel import PAGE_SIZE, PanelRepository
 from app.services.checks import RETRYABLE
@@ -40,6 +40,24 @@ class WorkFilter:
     start: date | None = None
     end: date | None = None
     page: int = 1
+
+
+USER_STATES = ("active", "left")
+
+
+@dataclass(frozen=True)
+class UserFilter:
+    text: str = ""
+    # active, left or empty for everybody.
+    state: str = ""
+    page: int = 1
+
+
+@dataclass(frozen=True)
+class UserCounts:
+    total: int
+    active: int
+    left: int
 
 
 @dataclass(frozen=True)
@@ -169,6 +187,15 @@ class Overview:
                 page=query.page,
             )
         return [WorkRow(**row) for row in rows[:PAGE_SIZE]], len(rows) > PAGE_SIZE
+
+    async def users(self, query: UserFilter) -> tuple[list[User], bool]:
+        async with self._sessions() as session:
+            rows = await PanelRepository(session).users(query.text.strip(), query.state, query.page)
+        return rows[:PAGE_SIZE], len(rows) > PAGE_SIZE
+
+    async def user_counts(self) -> UserCounts:
+        async with self._sessions() as session:
+            return UserCounts(**await PanelRepository(session).user_counts())
 
     async def order(self, order_id: int) -> OrderPage | None:
         async with self._sessions() as session:

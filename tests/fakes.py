@@ -17,7 +17,18 @@ from aiogram.methods import (
     SendMediaGroup,
     SendMessage,
 )
-from aiogram.types import CallbackQuery, Chat, Document, File, Message, Update, User
+from aiogram.types import (
+    CallbackQuery,
+    Chat,
+    ChatMemberBanned,
+    ChatMemberMember,
+    ChatMemberUpdated,
+    Document,
+    File,
+    Message,
+    Update,
+    User,
+)
 from redis.asyncio import Redis
 
 from app.bot.context import Services
@@ -261,11 +272,20 @@ class FakeTelegram(BaseSession):
 class Student:
     """Presses buttons and writes to the bot."""
 
-    def __init__(self, dispatcher, services, user_id: int = 7, lang: str = "uz") -> None:
+    def __init__(
+        self,
+        dispatcher,
+        services,
+        user_id: int = 7,
+        lang: str = "uz",
+        username: str | None = None,
+    ) -> None:
         self.telegram = FakeTelegram()
         self.bot = Bot("42:TEST", session=self.telegram)
         self._dispatcher, self._services = dispatcher, services
-        self._user = User(id=user_id, is_bot=False, first_name="T", language_code=lang)
+        self._user = User(
+            id=user_id, is_bot=False, first_name="T", language_code=lang, username=username
+        )
         self._chat = Chat(id=user_id, type="private")
         self._ids = itertools.count(1)
 
@@ -299,6 +319,19 @@ class Student:
             id="1", from_user=self._user, chat_instance="1", message=message, data=data
         )
         return await self._feed(callback_query=callback)
+
+    async def stop_bot(self, stopped: bool = True) -> list:
+        """Telegram tells the bot that the student stopped it or started it again."""
+        bot = User(id=42, is_bot=True, first_name="Bot")
+        member, banned = ChatMemberMember(user=bot), ChatMemberBanned(user=bot, until_date=0)
+        update = ChatMemberUpdated(
+            chat=self._chat,
+            from_user=self._user,
+            date=NOW,
+            old_chat_member=member if stopped else banned,
+            new_chat_member=banned if stopped else member,
+        )
+        return await self._feed(my_chat_member=update)
 
     @property
     def alerts(self) -> list[str]:

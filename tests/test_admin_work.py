@@ -75,6 +75,38 @@ async def test_orders_are_found(database):
 # Works
 
 
+async def test_users_are_listed_for_the_administrator(database):
+    async with panel(database) as p:
+        w, boss = p.w, await p.entered("boss", AdminRole.ADMIN)
+        for telegram_id in (111, 222, 333):
+            await w.users.get(telegram_id, "uz")
+        await w.users.give_consent(1, "ali_m")
+        await w.users.give_consent(2, "vali_100%")
+        await w.users.set_left(333, True)
+
+        async def found(**query) -> list[str]:
+            page = await boss.get("/users", **query)
+            assert page.status_code == 200
+            return re.findall(r"<td>(\d+)</td>", page.text)
+
+        assert await found() == ["333", "222", "111"]
+        assert await found(q="@ALI_M") == await found(q="111") == ["111"]
+        assert await found(q="li_") == ["222", "111"]
+        assert await found(q="100%") == ["222"] and await found(q="%") == ["222"]
+        assert await found(q="yo'q") == []
+        assert await found(state="left") == ["333"]
+        assert await found(state="active") == (await found(state="x"))[1:] == ["222", "111"]
+        page = plain(await boss.get("/users"))
+        assert "Jami 3" in page and "Faol 2" in page and "Botni to'xtatgan 1" in page
+        assert "@ali_m" in page and "da to'xtatgan" in page
+        await w.users.set_left(333, False)
+        assert "rozilik bermagan" in plain(await boss.get("/users"))
+        await p.change(
+            "INSERT INTO users (telegram_id) SELECT 1000 + n FROM generate_series(1, 30) AS n"
+        )
+        assert len(await found()) == 30 and await found(page=2) == ["333", "222", "111"]
+
+
 async def test_works_are_found(database):
     async with panel(database) as p:
         w, operator = p.w, await p.entered("op", AdminRole.OPERATOR)

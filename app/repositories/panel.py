@@ -261,6 +261,30 @@ class PanelRepository:
             query = query.where(Document.created_at < end)
         return await self._rows(_page(query.order_by(Document.id.desc()), page))
 
+    async def users(self, text: str, state: str, page: int) -> list[User]:
+        """Newest first. The text is a Telegram number or a part of the nickname."""
+        query = select(User)
+        if text:
+            number = int(text) if text.isascii() and text.isdigit() else None
+            nick = text.lstrip("@").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            same = [User.username.ilike(f"%{nick}%", escape="\\")] if nick else []
+            if number is not None and number <= MAX_BIGINT:
+                same.append(User.telegram_id == number)
+            query = query.where(or_(*same) if same else false())
+        if state == "active":
+            query = query.where(User.left_at.is_(None))
+        elif state == "left":
+            query = query.where(User.left_at.is_not(None))
+        return await self._all(_page(query.order_by(User.id.desc()), page))
+
+    async def user_counts(self) -> RowMapping:
+        query = select(
+            func.count().label("total"),
+            func.count().filter(User.left_at.is_(None)).label("active"),
+            func.count().filter(User.left_at.is_not(None)).label("left"),
+        )
+        return (await self._session.execute(query)).mappings().one()
+
     async def document(self, document_id: int) -> tuple[Document, str | None] | None:
         """The work and the name of its university."""
         query = (

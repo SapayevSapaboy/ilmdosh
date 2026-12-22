@@ -159,7 +159,8 @@ async def test_operator_cannot_do_the_work_of_an_administrator(database):
         operator = await p.entered("op", AdminRole.OPERATOR)
         page = plain(await operator.get(""))
         assert "Statistika" not in page and "Shablonlar" in page
-        for path in ("/statistics", "/audit"):
+        assert "Foydalanuvchilar" not in page
+        for path in ("/statistics", "/audit", "/users"):
             assert (await operator.get(path)).status_code == 409
         for path in (
             "/templates/1/approve",

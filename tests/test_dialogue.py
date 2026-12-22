@@ -135,6 +135,42 @@ async def test_nothing_works_without_consent(database, dispatcher):
         assert w.storage.files == {}
 
 
+async def test_nickname_activity_and_leaving_are_noted(database, dispatcher):
+    async def row():
+        async with w.sessions() as session:
+            query = "SELECT username, seen_at, left_at FROM users WHERE telegram_id = 7"
+            return (await session.execute(text(query))).one()
+
+    async with world(database) as w:
+        s = student(dispatcher, w, username="ali_m")
+        await s.write("/start")
+        username, seen_at, left_at = await row()
+        # Nothing about the nickname is kept before the consent, which tells about it.
+        assert username is None and seen_at is not None and left_at is None
+        await s.press("lang:uz")
+        await s.press("consent:1")
+        assert (await row()).username == "ali_m"
+
+        assert await s.stop_bot() == []
+        left_at = (await row()).left_at
+        assert left_at is not None
+        await s.stop_bot()
+        assert (await row()).left_at == left_at
+        await s.stop_bot(stopped=False)
+        assert (await row()).left_at is None
+        await s.stop_bot()
+        await s.write("/start")
+        assert (await row()).left_at is None
+
+        changed = student(dispatcher, w)
+        await changed.write("/start")
+        assert (await row()).username is None
+        # A student who never wrote to the bot is not added.
+        await student(dispatcher, w, user_id=8).stop_bot()
+        async with w.sessions() as session:
+            assert await session.scalar(text("SELECT count(*) FROM users")) == 1
+
+
 async def test_wrong_files_are_explained(database, dispatcher):
     async with world(database) as w:
         await w.add_template("Test universiteti")

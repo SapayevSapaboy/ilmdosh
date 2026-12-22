@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +18,13 @@ class UserRepository:
         values = {"telegram_id": telegram_id, "lang": lang}
         await self._session.execute(insert(User).values(values).on_conflict_do_nothing())
         return (await self._session.scalars(query)).one()
+
+    async def set_left(self, telegram_id: int, moment: datetime | None) -> None:
+        """The first moment of leaving is kept until the student comes back."""
+        query = update(User).where(User.telegram_id == telegram_id)
+        if moment is not None:
+            query = query.where(User.left_at.is_(None))
+        await self._session.execute(query.values(left_at=moment))
 
     async def get(self, user_id: int) -> User:
         return await self._session.get_one(User, user_id)

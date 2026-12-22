@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Foydalanuvchilar{% endblock %}
+{% block content %}
+<h1>Foydalanuvchilar</h1>
+<p class="muted">Botga kirgan hamma, eng yangisi tepada. Nik faqat rozilik bergandan keyin saqlanadi. Oxirgi faollik besh daqiqa aniqlikda yoziladi.</p>
+<div class="cards">
+  <a class="card" href="/admin/users"><span>Jami</span><strong>{{ counts.total }}</strong></a>
+  <a class="card" href="/admin/users?state=active"><span>Faol</span><strong>{{ counts.active }}</strong></a>
+  <a class="card" href="/admin/users?state=left"><span>Botni to'xtatgan</span><strong>{{ counts.left }}</strong></a>
+</div>
+<h2>Ro'yxat</h2>
+<form class="row" role="search" hx-get="/admin/users" hx-trigger="input delay:400ms, change, submit" hx-target="#list" hx-select="#list" hx-swap="outerHTML">
+  <label class="wide"><span>Nik yoki Telegram raqami</span><input type="search" name="q" value="{{ query.text }}" maxlength="64" autocomplete="off"></label>
+  <label><span>Holat</span><select name="state"><option value="">hammasi</option>
+    {% for item in states %}<option value="{{ item }}"{% if item == query.state %} selected{% endif %}>{{ {"active": "faol", "left": "botni to'xtatgan"}[item] }}</option>{% endfor %}</select></label>
+  <button class="plain">Qidirish</button>
+</form>
+<div id="list">
+{% if rows %}
+<div class="table"><table>
+  <thead><tr><th>Nik</th><th>Telegram ID</th><th>Qo'shilgan</th><th>Oxirgi faollik</th><th>Holati</th></tr></thead>
+  <tbody>{% for row in rows %}
+    <tr><td>{% if row.username %}<a href="https://t.me/{{ row.username }}" rel="noreferrer noopener" target="_blank">@{{ row.username }}</a>{% else %}—{% endif %}</td>
+    <td>{{ row.telegram_id }}</td><td>{{ row.created_at|time }}</td><td>{{ row.seen_at|time }}</td>
+    <td>{% if row.left_at %}<span class="tag bad">{{ row.left_at|time }} da to'xtatgan</span>{% elif not row.consent_at %}<span class="tag wait">rozilik bermagan</span>{% else %}<span class="tag good">faol</span>{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% else %}<p>Foydalanuvchi topilmadi.</p>{% endif %}
+{{ m.pages(page, more, {"q": query.text, "state": query.state}|urlencode) }}
+</div>
+{% endblock %}

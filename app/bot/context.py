@@ -68,7 +68,8 @@ class UserMiddleware(BaseMiddleware):
         if event.from_user is None:
             return None
         services: Services = data["services"]
-        user = await services.users.get(event.from_user.id, event.from_user.language_code)
+        sender = event.from_user
+        user = await services.users.get(sender.id, sender.language_code, sender.username)
         if not user.consented and not get_flag(data, "public"):
             message = event if isinstance(event, Message) else event.message
             if isinstance(event, CallbackQuery):

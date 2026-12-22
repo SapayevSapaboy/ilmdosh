@@ -9,6 +9,8 @@ from app.services.limits import utc_now
 from app.storage import Storage
 
 REQUESTS_PER_DAY = 3
+# The last activity is written at most this often, not with each message.
+SEEN_STEP = timedelta(minutes=5)
 # The document of a requirement is deleted this long after the request was closed,
 KEEP_CLOSED = timedelta(days=30)
 # or was sent, even if nobody has answered.
@@ -28,17 +30,32 @@ class UserService:
         self._sessions = sessions
         self._storage = storage
 
-    async def get(self, telegram_id: int, lang: str | None) -> UserView:
+    async def get(
+        self, telegram_id: int, lang: str | None, username: str | None = None
+    ) -> UserView:
+        """Also notes that the student is active, and the nickname once they have agreed."""
         async with self._sessions.begin() as session:
             lang = lang if lang in ("uz", "ru") else "uz"
             user = await UserRepository(session).get_or_create(telegram_id, lang)
+            now = utc_now()
+            if user.seen_at is None or now - user.seen_at >= SEEN_STEP:
+                user.seen_at = now
+            if user.left_at is not None:
+                user.left_at = None
+            if user.consent_at is not None and user.username != username:
+                user.username = username
             return UserView(user.id, user.lang, user.consent_at is not None, user.university_id)
+
+    async def set_left(self, telegram_id: int, left: bool) -> None:
+        """The student stopped the bot, or started it again."""
+        async with self._sessions.begin() as session:
+            await UserRepository(session).set_left(telegram_id, utc_now() if left else None)
 
     async def set_language(self, user_id: int, lang: str) -> None:
         await self._update(user_id, lang=lang)
 
-    async def give_consent(self, user_id: int) -> None:
-        await self._update(user_id, consent_at=utc_now())
+    async def give_consent(self, user_id: int, username: str | None = None) -> None:
+        await self._update(user_id, consent_at=utc_now(), username=username)
 
     async def set_university(self, user_id: int, university_id: int) -> None:
         await self._update(user_id, university_id=university_id)
