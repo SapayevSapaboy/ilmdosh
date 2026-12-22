@@ -10,24 +10,35 @@
   <link rel="stylesheet" href="/admin/static/panel.css">
   <script src="/admin/static/htmx-2.0.11.min.js" defer></script>
 </head>
-<body>
+<body class="{{ 'app' if user else 'guest' }}">
 {% if user %}
-<header class="top">
-  <strong>Ilmdosh</strong>
+{% set icons = {
+  "/admin": "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z",
+  "/admin/templates": "M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7",
+  "/admin/requests": "M4 5h16v11H8l-4 4zM8 9h8M8 12h5",
+  "/admin/documents": "M4 4h7l2 2h7v13H4zM4 9h16",
+  "/admin/orders": "M3 6h18v12H3zM3 10h18M7 15h4",
+  "/admin/errors": "M12 3 2 20h20zM12 10v4M12 17v.5",
+  "/admin/statistics": "M4 20V10M10 20V4M16 20v-7M21 20H3",
+  "/admin/audit": "M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7M3 4v4h4"
+} %}
+<aside class="side">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true">I</span><span>Ilmdosh<small>Boshqaruv paneli</small></span></a>
   <nav aria-label="Bo'limlar">
     {% for url, name in [
       ("/admin", "Bosh sahifa"), ("/admin/templates", "Shablonlar"), ("/admin/requests", "So'rovlar"),
       ("/admin/documents", "Ishlar"), ("/admin/orders", "Buyurtmalar"), ("/admin/errors", "Xatolar")
     ] + ([("/admin/statistics", "Statistika"), ("/admin/audit", "Amallar jurnali")] if user.is_admin else []) %}
-    <a href="{{ url }}"{% if path == url or (url != "/admin" and path.startswith(url)) %} aria-current="page"{% endif %}>{{ name }}</a>
+    <a href="{{ url }}"{% if path == url or (url != "/admin" and path.startswith(url)) %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icons[url] }}"/></svg>{{ name }}</a>
     {% endfor %}
   </nav>
-  <form method="post" action="/admin/logout">
+  <form class="who" method="post" action="/admin/logout">
     {{ m.csrf(user) }}
-    <span class="muted small">{{ user.login }}, {{ t("role." ~ user.role) }}</span>
+    <span class="avatar" aria-hidden="true">{{ user.login[:1]|upper }}</span>
+    <span class="name">{{ user.login }}<small>{{ t("role." ~ user.role) }}</small></span>
     <button class="link">Chiqish</button>
   </form>
-</header>
+</aside>
 {% endif %}
 <main class="{% block width %}{% endblock %}">
   {% if message %}<p class="note good" role="status">{{ message }}</p>{% endif %}
