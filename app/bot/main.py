@@ -16,6 +16,7 @@ from app.bot.flood import FairIsolation
 from app.bot.handlers import build_router
 from app.bot.heartbeat import beat
 from app.bot.progress import FixNotifier, NoticeNotifier, ProgressNotifier
+from app.bot.report import DailyReporter
 from app.bot.watch import Watch
 from app.bot.webhook import PATH, STOP_SECONDS, Webhook, serve
 from app.config import BotSettings, Settings, get_bot_settings
@@ -30,6 +31,7 @@ from app.services.access import AccessService
 from app.services.ai import build_provider
 from app.services.catalog import CatalogService
 from app.services.checks import CheckService
+from app.services.daily import DailyReportService
 from app.services.fixes import FixService
 from app.services.health import HealthService, all_probes
 from app.services.limits import DailyLimit, MessageLimit
@@ -158,6 +160,8 @@ async def main() -> None:
             if settings.admin_telegram_id is not None:
                 health = HealthService(all_probes(HealthRepository(settings, engine, redis)))
                 works.append(Watch(bot, health, settings.admin_telegram_id).run())
+                daily = DailyReportService(create_sessions(engine), LimitRepository(redis))
+                works.append(DailyReporter(bot, daily, settings.admin_telegram_id).run())
             tasks = [asyncio.create_task(work) for work in works]
             try:
                 await receive_updates(bot, dispatcher, settings)

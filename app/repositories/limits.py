@@ -46,6 +46,19 @@ class LimitRepository:
         key = f"limit:{name}:{day}:{user_id}"
         return bool(await self._redis.eval(_COUNT, 1, key, limit, KEEP_SECONDS))
 
+    async def counted(self, day: date, name: str) -> int:
+        """All that was counted on the day by every user."""
+        total = 0
+        async for key in self._redis.scan_iter(match=f"limit:{name}:{day}:*", count=500):
+            total += int(await self._redis.get(key) or 0)
+        return total
+
+    async def marked(self, day: date, name: str) -> bool:
+        return bool(await self._redis.exists(f"done:{name}:{day}"))
+
+    async def mark(self, day: date, name: str) -> None:
+        await self._redis.set(f"done:{name}:{day}", 1, ex=KEEP_SECONDS)
+
     @staticmethod
     def _files(user_id: int, day: date) -> str:
         return f"limit:files:{day}:{user_id}"

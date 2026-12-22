@@ -9,6 +9,7 @@ FREE_CHECKS_PER_DAY = 2
 ATTEMPTS_PER_DAY = 8
 # Messages of a student to the team, so that nobody can flood the administrator.
 MESSAGES_PER_DAY = 5
+MESSAGES = "messages"
 
 
 def utc_now() -> datetime:
@@ -57,4 +58,4 @@ class MessageLimit:
 
     async def take(self, user_id: int) -> bool:
         day = self._clock().astimezone(TASHKENT).date()
-        return await self._repository.count(user_id, day, "messages", MESSAGES_PER_DAY)
+        return await self._repository.count(user_id, day, MESSAGES, MESSAGES_PER_DAY)

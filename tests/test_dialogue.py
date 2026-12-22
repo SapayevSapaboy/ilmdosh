@@ -1,6 +1,9 @@
 """The whole dialogue with the bot, with Telegram replaced."""
 
+from datetime import datetime, time, timedelta
+
 import pytest
+from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.redis import RedisStorage
@@ -19,13 +22,17 @@ from app.bot.main import build_dispatcher
 from app.bot.messages import MAX_LENGTH, summary
 from app.bot.plan_messages import split
 from app.bot.progress import FixNotifier, NoticeNotifier, ProgressNotifier
+from app.bot.report import DailyReporter, report_text
 from app.config import load_settings
 from app.i18n import translate
 from app.models import Notice
 from app.models.enums import NoticeKind
+from app.repositories.limits import LimitRepository
+from app.services.daily import REPORT_HOUR, DailyReportService, DayNumbers
+from app.services.limits import TASHKENT, today
 from app.services.processing import EngineResult
 from docengine.issues import Severity
-from tests.fakes import Student, buttons, issue, text_of, world
+from tests.fakes import FakeTelegram, Student, buttons, issue, text_of, world
 from tests.plans import TOPIC, Catalogues, FakeProvider, down, plan_service, questions, variants
 
 ADMIN = 99
@@ -1138,3 +1145,59 @@ def test_long_messages_are_cut_between_lines():
     parts = split("\n".join(lines))
     assert len(parts) > 1 and all(len(part) <= MAX_LENGTH for part in parts)
     assert "\n".join(parts) == "\n".join(lines)
+
+
+async def test_administrator_gets_the_numbers_of_the_day(database, dispatcher):
+    async with world(database) as w:
+        a, b = student(dispatcher, w, username="ali_m"), student(dispatcher, w, user_id=8)
+        for s in (a, b):
+            await agree(s)
+        await b.stop_bot()
+        [help_] = await a.write(uz("button.help"))
+        await a.press(buttons(help_)[uz("button.contact")])
+        await a.write("Savol")
+        await w.pay(await w.new_order(1))
+        async with w.sessions() as session:
+            await session.execute(
+                text(
+                    "INSERT INTO plans (user_id, topic, direction, lang, step) "
+                    "VALUES (1, 't', 'd', 'uz', 'answers')"
+                )
+            )
+            await session.commit()
+
+        now = [datetime.combine(today(), time(REPORT_HOUR - 1, 59), TASHKENT)]
+        service = DailyReportService(w.sessions, LimitRepository(w.redis), lambda: now[0])
+        telegram = FakeTelegram()
+        reporter = DailyReporter(Bot("42:TEST", session=telegram), service, ADMIN)
+        await reporter.tick()
+        assert telegram.sent == []
+
+        now[0] += timedelta(minutes=1)
+        method = SendMessage(chat_id=ADMIN, text="x")
+        telegram.fail_on = {SendMessage: TelegramNetworkError(method, "down")}
+        with pytest.raises(TelegramNetworkError):
+            await reporter.tick()
+        # What was not sent is tried again.
+        telegram.fail_on = {}
+        await reporter.tick()
+        await reporter.tick()
+        [report] = telegram.sent
+        expected = DayNumbers(
+            day=today(),
+            joined=3,
+            active=3,
+            left=1,
+            checks=1,
+            plans=1,
+            questions=1,
+            orders=1,
+            revenue=w.tariffs.fix.price,
+        )
+        assert report.chat_id == ADMIN and report.text == report_text(expected)
+        assert "📄 Tekshiruvlar: 1" in report.text and "✉️ Jamoaga savollar: 1" in report.text
+
+        # The next day has its own report, and the numbers of the past day are not in it.
+        now[0] += timedelta(days=1)
+        await reporter.tick()
+        assert telegram.sent[-1].text == report_text(DayNumbers(day=today() + timedelta(days=1)))

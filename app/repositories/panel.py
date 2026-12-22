@@ -20,6 +20,7 @@ from app.models import (
     Notice,
     Order,
     Payment,
+    Plan,
     Template,
     TemplateRequest,
     TemplateTrial,
@@ -284,6 +285,17 @@ class PanelRepository:
             func.count().filter(User.left_at.is_not(None)).label("left"),
         )
         return (await self._session.execute(query)).mappings().one()
+
+    async def activity(self, start: datetime, end: datetime) -> RowMapping:
+        """Users who came, used the bot or stopped it, and plans that were begun."""
+        query = select(
+            func.count().filter(User.created_at >= start, User.created_at < end).label("joined"),
+            func.count().filter(User.seen_at >= start, User.seen_at < end).label("active"),
+            func.count().filter(User.left_at >= start, User.left_at < end).label("left"),
+        )
+        users = (await self._session.execute(query)).mappings().one()
+        plans = select(func.count()).where(Plan.created_at >= start, Plan.created_at < end)
+        return {**users, "plans": await self._session.scalar(plans)}
 
     async def document(self, document_id: int) -> tuple[Document, str | None] | None:
         """The work and the name of its university."""

@@ -474,5 +474,6 @@
   "admin.support_question": "✉️ #u{telegram_id} talabadan xabar\nNik: {nick}\n\n{text}\n\nJavob berish uchun shu xabarga \"Javob berish\" (Reply) qiling.",
   "admin.support_sent": "✅ Javob talabaga yuborildi.",
   "admin.support_failed": "Javob yetkazilmadi: talaba botni to'xtatgan bo'lishi mumkin.",
-  "admin.support_text_only": "Javob faqat matn bo'lishi mumkin."
+  "admin.support_text_only": "Javob faqat matn bo'lishi mumkin.",
+  "admin.daily_report": "📊 Kunlik hisobot, {day}\n\n👤 Yangi foydalanuvchilar: {joined}\n🟢 Bugun botdan foydalanganlar: {active}\n🚫 Botni to'xtatganlar: {left}\n\n📄 Tekshiruvlar: {checks} (xato bilan tugagan: {failed})\n🧭 Yangi rejalar: {plans}\n✉️ Jamoaga savollar: {questions}\n💳 To'lovlar: {orders} ta, {revenue} so'm"
 }
