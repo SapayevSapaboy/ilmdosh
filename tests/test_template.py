@@ -88,19 +88,24 @@ def test_template_files_are_valid(path):
 
 
 def test_common_files_hold_the_whole_requirement():
-    own = read_template(Path("templates/osiyo-xalqaro-universiteti.uz-latn.yaml"))
+    """The requirement is the same for every university, in every language."""
+    assert sorted(path.name for path in Path("templates").glob("*.yaml")) == [
+        "umumiy.ru.yaml",
+        "umumiy.uz-cyrl.yaml",
+        "umumiy.uz-latn.yaml",
+    ]
     latin, cyrillic, russian = (
         read_template(Path(f"templates/umumiy.{lang}.yaml"))
         for lang in ("uz-latn", "uz-cyrl", "ru")
     )
-    assert latin.university is None and latin.config == own.config
+    assert latin.university is None
     for other in (cyrillic, russian):
-        assert other.university is None and other.source_name == own.source_name
+        assert other.university is None and other.source_name == latin.source_name
         for part in ("page", "body", "references", "volume"):
-            assert getattr(other.config, part) == getattr(own.config, part)
+            assert getattr(other.config, part) == getattr(latin.config, part)
         strip = {"names"}
         assert [s.model_dump(exclude=strip) for s in other.config.sections] == [
-            s.model_dump(exclude=strip) for s in own.config.sections
+            s.model_dump(exclude=strip) for s in latin.config.sections
         ]
         missing = missing_fields(other.config, other.lang)
         assert not [name for name in missing if name.startswith("sections.")]

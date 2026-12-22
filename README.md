@@ -143,7 +143,7 @@ docker compose exec postgres psql -U ilmdosh -c "SELECT count(DISTINCT user_id) 
 DOCX fayllarni `tests/samples/` ga soling (git'ga tushmaydi) va PowerShell'da yurgizing:
 
 ```powershell
-docker compose run --rm --build --no-deps -v "${PWD}/tests/samples:/srv/tests/samples" engine python -m app.check_samples tests/samples --template templates/osiyo-xalqaro-universiteti.uz-latn.yaml
+docker compose run --rm --build --no-deps -v "${PWD}/tests/samples:/srv/tests/samples" engine python -m app.check_samples tests/samples --template templates/umumiy.uz-latn.yaml
 ```
 
 PDF hisobotlar `tests/samples/reports/` da paydo bo'ladi. Buyruq oxiriga `--fix` qo'shilsa, tuzatilgan nusxa va o'zgarishlar hisoboti `tests/samples/fixed/` ga yoziladi, asl fayl o'zgarmaydi. Fayllar kompyuterdan chiqmaydi, ekranga ularning matni chiqmaydi.
