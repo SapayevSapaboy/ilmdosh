@@ -8,7 +8,12 @@ from lxml import etree
 
 from docengine.numbering import Numbering
 from docengine.package import MC, A, DocxPackage, M, W
-from docengine.sections import effective_references, has_title_page, section_elements
+from docengine.sections import (
+    effective_references,
+    gutter_side,
+    has_title_page,
+    section_elements,
+)
 from docengine.styles import TWIPS_PER_MM, ParagraphFormat, RunFormat, StyleSheet
 
 BLOCK_WRAPPERS = {W + tag for tag in ("sdt", "sdtContent", "ins", "moveTo", "customXml")}
@@ -42,6 +47,8 @@ class Paragraph:
     footnotes: list[str] = field(default_factory=list)
     has_figure: bool = False
     has_math: bool = False
+    # Lines of the text boxes anchored here, such as the caption of a floating picture.
+    box_lines: list[str] = field(default_factory=list)
     in_toc: bool = False
     in_list: bool = False
     starts_page: bool = False
@@ -197,6 +204,8 @@ class _Reader:
     def _read_run(self, run: etree._Element, paragraph: Paragraph) -> str:
         text = ""
         for child in run:
+            if child.tag in (W + "drawing", W + "pict", MC + "AlternateContent"):
+                paragraph.box_lines += _box_lines(child)
             if child.tag == W + "t":
                 text += child.text or ""
             elif child.tag == W + "tab":
@@ -250,6 +259,7 @@ class _Reader:
     def _page_sections(self) -> list[PageSection]:
         sections: list[PageSection] = []
         references = effective_references(self._section_elements)
+        settings = self._package.related("settings")
         for element, used in zip(self._section_elements, references, strict=True):
             numbers = {
                 slot: self._number_position(self._package.related_by_id(relation_id), slot[0])
@@ -259,6 +269,10 @@ class _Reader:
             number = element.find(W + "pgNumType")
             start = number.get(W + "start", "") if number is not None else ""
             sides = {side: _mm(margins, side) for side in ("top", "bottom", "left", "right")}
+            # The page shows the gutter as a part of the margin on its side.
+            side = gutter_side(settings, element)
+            if sides[side] is not None:
+                sides[side] += _mm(margins, "gutter") or 0
             sections.append(
                 PageSection(
                     width_mm=_mm(size, "w"),
@@ -330,6 +344,19 @@ def _has_figure(element: etree._Element) -> bool:
         data.get("uri", "").rsplit("/", 1)[-1] in ("chart", "diagram", "wordprocessingGroup")
         for data in element.iter(A + "graphicData")
     )
+
+
+def _box_lines(element: etree._Element) -> list[str]:
+    """Paragraphs of text boxes, each once: Word also keeps an older copy of a box."""
+    lines = []
+    for box in element.iter(W + "txbxContent"):
+        if any(a.tag in (MC + "Fallback", W + "txbxContent") for a in box.iterancestors()):
+            continue
+        for paragraph in box.iter(W + "p"):
+            text = "".join(t.text or "" for t in paragraph.iter(W + "t")).strip()
+            if text:
+                lines.append(text)
+    return lines
 
 
 def _is_equation(element: etree._Element) -> bool:

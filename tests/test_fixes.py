@@ -22,7 +22,8 @@ from docengine.package import DocxPackage
 from docengine.rendering import locate_pages
 from docengine.report import build_change_report
 from docengine.structure import analyze
-from tests.thesis import LONG, Thesis, config, page_break, rewrite
+from tests.test_rules import floating_figure, numbered_contents
+from tests.thesis import CONTENTS, LONG, Thesis, config, page_break, rewrite
 
 needs_office = pytest.mark.skipif(
     not shutil.which("soffice"), reason="LibreOffice is not installed"
@@ -214,6 +215,26 @@ def test_margins_do_not_touch_a_landscape_page():
     assert sections[2].orientation == WD_ORIENT.LANDSCAPE
 
 
+def test_margin_with_a_gutter():
+    thesis = started()
+    thesis.body()
+    for section in thesis.doc.sections:
+        section.left_margin, section.gutter = Mm(25), Mm(10)
+    result = fix(thesis)
+    assert "page.margin" in fixed_keys(result)
+    sections = reopen(result).sections
+    assert [(round(s.left_margin.mm), round(s.gutter.mm)) for s in sections] == [(30, 0)] * 2
+
+
+def test_correct_margin_with_a_gutter_is_kept():
+    thesis = started()
+    thesis.body()
+    for section in thesis.doc.sections:
+        section.left_margin, section.gutter = Mm(20), Mm(10)
+    sections = reopen(fix(thesis)).sections
+    assert [(round(s.left_margin.mm), round(s.gutter.mm)) for s in sections] == [(20, 10)] * 2
+
+
 def test_empty_lines_before_a_chapter_become_a_page_break():
     thesis = started()
     thesis.body()
@@ -299,6 +320,31 @@ def test_typed_contents_become_a_field():
     before = analyze(read_document(DocxPackage(Thesis().complete().build())), config())
     assert titles == [(e.level, e.numbers, e.key) for e in before.contents]
     assert {i.message_key for i in result.remaining} == {"contents.no_page"}
+
+
+def test_contents_typed_as_a_numbered_list_become_a_field():
+    result = fix(numbered_contents(CONTENTS))
+    assert fixed_keys(result) == {"contents.manual"}
+    assert r'TOC \o "1-3" \h \z \u' in part(result)
+    assert "1. KIRISH\t3" not in texts(result.data)
+
+
+def test_numbered_contents_are_kept_when_the_list_goes_on():
+    thesis = numbered_contents(CONTENTS)
+    thesis.doc.add_paragraph("Keyingi band", style="List Number")
+    result = fix_document(thesis.build(), config())
+    assert "contents.manual" in {i.message_key for i in result.unfixed}
+    assert "1. KIRISH\t3" in texts(result.data)
+
+
+def test_caption_in_a_text_box_is_not_changed():
+    thesis = floating_figure("1.4-rasm. Tuzilma")
+    for section in thesis.doc.sections:
+        section.left_margin = Mm(25)
+    result = fix_document(thesis.build(), config())
+    assert "page.margin" in fixed_keys(result)
+    assert "figure.number" in {i.message_key for i in result.after.issues}
+    assert "1.4-rasm. Tuzilma" in part(result)
 
 
 def test_contents_list_only_what_is_written_and_the_report_says_so():

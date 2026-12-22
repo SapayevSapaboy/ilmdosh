@@ -7,8 +7,8 @@ import zipfile
 from docx import Document
 from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
 from docx.shared import Mm, Pt
 
 from docengine.template import TemplateConfig
@@ -215,6 +215,36 @@ def add_page_number(footer, align="center"):
     field = OxmlElement("w:fldSimple")
     field.set(qn("w:instr"), " PAGE ")
     paragraph._p.append(field)
+
+
+def text_box(paragraph, *lines: str, fallback: bool = False):
+    """A floating text box anchored in the paragraph, as Word makes for a caption.
+
+    With fallback the box is written twice, in the new and in the old form, as Word saves it.
+    """
+    body = "".join(f"<w:p><w:r><w:t>{line}</w:t></w:r></w:p>" for line in lines)
+    old = (
+        '<w:pict><v:shape style="width:200pt;height:20pt"><v:textbox>'
+        f"<w:txbxContent>{body}</w:txbxContent></v:textbox></v:shape></w:pict>"
+    )
+    content = old
+    if fallback:
+        new = (
+            '<w:drawing><wp:anchor><a:graphic><a:graphicData uri="http://schemas.microsoft.com/'
+            'office/word/2010/wordprocessingShape"><wps:wsp><wps:txbx>'
+            f"<w:txbxContent>{body}</w:txbxContent></wps:txbx></wps:wsp></a:graphicData>"
+            "</a:graphic></wp:anchor></w:drawing>"
+        )
+        content = (
+            '<mc:AlternateContent><mc:Choice Requires="wps">'
+            f"{new}</mc:Choice><mc:Fallback>{old}</mc:Fallback></mc:AlternateContent>"
+        )
+    namespaces = nsdecls("w", "wp", "a") + (
+        ' xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+        ' xmlns:v="urn:schemas-microsoft-com:vml"'
+        ' xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"'
+    )
+    paragraph._p.append(parse_xml(f"<w:r {namespaces}>{content}</w:r>"))
 
 
 def page_break(paragraph):

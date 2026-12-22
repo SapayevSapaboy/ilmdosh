@@ -8,6 +8,7 @@ from docengine.content import OBJECT, read_pieces
 from docengine.document import Paragraph
 from docengine.fixes.editor import Editor, put, twips
 from docengine.fixes.fields import field_end, field_start, text_run
+from docengine.numbering import Numbering
 from docengine.package import W
 from docengine.sections import section_elements
 from docengine.structure import Role, normalize
@@ -96,14 +97,32 @@ def _region(editor: Editor) -> list[int]:
     if not known:
         return []
     region = [i for i in region if i <= known[-1]]
+    if _list_goes_on(editor, region):
+        return []  # Removing a list item would change the numbers after it.
     for index in region:
-        block = blocks[index]
-        if isinstance(block, Paragraph) and block.label:
-            return []  # Removing a list item would change the numbers after it.
         for paragraph in editor.blocks[index].iter(W + "p"):
             if any(p.char == OBJECT and not p.code for p in read_pieces(paragraph)):
                 return []
     return region
+
+
+def _list_goes_on(editor: Editor, region: list[int]) -> bool:
+    """Whether a Word list that numbers the contents lines continues later in the text."""
+    numbering = Numbering(editor.package.related("numbering"))
+
+    def lists(index: int) -> set[str]:
+        found = set()
+        for paragraph in editor.blocks[index].iter(W + "p"):
+            num_pr = paragraph.find(f"{W}pPr/{W}numPr")
+            if num_pr is None:
+                style = editor.sheet.paragraph_style(paragraph)
+                num_pr = editor.sheet.style_numbering(style)
+            found.add(numbering.list_of(num_pr))
+        return found - {None}
+
+    own = set().union(*(lists(index) for index in region))
+    after = range(region[-1] + 1, len(editor.blocks))
+    return bool(own) and any(own & lists(index) for index in after)
 
 
 def _outline_levels(editor: Editor) -> dict[int, int]:

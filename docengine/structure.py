@@ -14,7 +14,8 @@ from docengine.document import Block, Document, Paragraph, Table
 from docengine.numbering import from_roman
 from docengine.template import SectionKey, TemplateConfig
 
-APOSTROPHES = str.maketrans(dict.fromkeys("‘’ʻʼ`´ʹ′", "'"))
+APOSTROPHE_SIGNS = "'‘’ʻʼ`´ʹ′"
+APOSTROPHES = str.maketrans(dict.fromkeys(APOSTROPHE_SIGNS[1:], "'"))
 # The letters of the new Latin alphabet, which some authors already use.
 NEW_LETTERS = {"ş": "sh", "ç": "ch", "ö": "o'", "õ": "o'", "ō": "o'", "ğ": "g'", "ḡ": "g'"}
 _NEW_LETTERS = str.maketrans(NEW_LETTERS | {"ı": "i", "\u0307": ""})
@@ -116,6 +117,8 @@ class Caption:
     object_index: int | None
     # "1-jadval davomi": the rest of a table that did not fit on the page.
     continued: bool = False
+    # Typed in a text box, whose formatting and number are not changed.
+    in_box: bool = False
 
     @property
     def position(self) -> str | None:
@@ -166,6 +169,41 @@ class Structure:
 def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).translate(APOSTROPHES)
     return " ".join(text.split()).casefold().translate(_NEW_LETTERS)
+
+
+def close_letters(text: str) -> str:
+    """ "K I R I S H" typed with a space after each letter becomes "KIRISH".
+
+    Words of such a title are parted by two spaces or more.
+    """
+    words = re.split(r"\s{2,}", text.strip())
+    spaced = [_spaced(word) for word in words]
+    if sum(spaced) < 3:
+        return text
+    closed = (
+        "".join(word.split()) if count else word for word, count in zip(words, spaced, strict=True)
+    )
+    return " ".join(closed)
+
+
+def _spaced(word: str) -> int:
+    """The number of letters typed apart, or 0 if the word is written as usual.
+
+    An apostrophe, as in "O ' Z", and a final full stop may stand apart too.
+    """
+    parts = word.split()
+    letters = sum(part[:1].isalpha() for part in parts)
+    if letters < 2 or any(
+        len(part) > 2 or part.strip(APOSTROPHE_SIGNS + ".:") and not _is_letter(part)
+        for part in parts
+    ):
+        return 0
+    return letters
+
+
+def _is_letter(part: str) -> bool:
+    """One letter, perhaps with the apostrophe of "O'" or "G'"."""
+    return part[:1].isalpha() and (len(part) == 1 or part[1:] in APOSTROPHE_SIGNS)
 
 
 def parse_heading(text: str) -> Heading | None:
@@ -279,7 +317,7 @@ class _Analyzer:
             if isinstance(block, Paragraph) and block.in_toc and not block.is_empty:
                 if self._result.roles[block.index] != Role.CONTENTS:
                     self._result.roles[block.index] = Role.CONTENTS
-                    self._result.contents.append(self._contents_entry(block.index, block.full_text))
+                    self._result.contents.append(self._block_entry(block))
 
     def _contents_by_other_title(self) -> int | None:
         """A line such as "Reja" or "Оглавление" that has lines of contents after it."""
@@ -290,8 +328,7 @@ class _Analyzer:
                 continue
             following = [b for b in self._blocks[block.index + 1 :][:12] if not _is_blank(b)][:4]
             lines = [
-                isinstance(b, Paragraph)
-                and (b.in_toc or self._contents_entry(b.index, b.full_text).identity is not None)
+                isinstance(b, Paragraph) and (b.in_toc or self._block_entry(b).identity is not None)
                 for b in following
             ]
             if sum(lines) >= 2 or following and isinstance(following[0], Table):
@@ -313,7 +350,7 @@ class _Analyzer:
                 continue
             if block.is_empty:
                 continue
-            entry = self._contents_entry(block.index, block.full_text)
+            entry = self._block_entry(block)
             if not block.in_toc:
                 repeated = entry.identity is not None and entry.identity in seen
                 new_page = self._starts_page(block.index) and len(seen) >= 3
@@ -334,6 +371,15 @@ class _Analyzer:
         if entry.identity:
             seen.add(entry.identity)
 
+    def _block_entry(self, block: Paragraph) -> ContentsEntry:
+        """A line of the contents. A Word list may number the lines: "1. I BOB ..."."""
+        entry = self._contents_entry(block.index, block.full_text)
+        if entry.identity is None and block.label:
+            own = self._contents_entry(block.index, block.text)
+            if own.identity is not None:
+                return own
+        return entry
+
     def _contents_entry(self, index: int, text: str) -> ContentsEntry:
         page = None
         if match := _TOC_PAGE.search(text):
@@ -348,8 +394,9 @@ class _Analyzer:
                 numbers=heading.numbers,
                 is_summary=heading.is_summary,
             )
-        key = next((key for key, name in self._names if name == normalize(text)), None)
-        key = key or self._similar_section(normalize(text))
+        title = normalize(close_letters(text))
+        key = next((key for key, name in self._names if name == title), None)
+        key = key or self._similar_section(title)
         return ContentsEntry(index, text, page, key=key)
 
     # Headings
@@ -450,7 +497,7 @@ class _Analyzer:
         self._result.sections.sort(key=lambda s: s.index)
 
     def _match_section(self, block: Paragraph) -> tuple[SectionKey, bool] | None:
-        text = normalize(block.text).strip(" .:\"'«»“”")
+        text = normalize(close_letters(block.text)).strip(" .:\"'«»“”")
         if not text or len(text.split()) > 10 or parse_heading(block.text):
             return None
         for key, name in self._names:
@@ -537,30 +584,37 @@ class _Analyzer:
             if not isinstance(block, Paragraph) or self._result.roles[block.index] not in (
                 Role.TEXT,
                 Role.FIGURE,
+                Role.EMPTY,
             ):
                 continue
-            parsed = parse_caption(block.full_text)
+            text, in_box = block.full_text, False
+            parsed = parse_caption(text)
+            if not parsed:
+                # Word puts the caption of a floating picture in a text box.
+                text = next((line for line in block.box_lines if parse_caption(line)), "")
+                parsed, in_box = parse_caption(text), True
             if not parsed:
                 continue
             kind, numbers, prefix = parsed
             target = self._captioned_object(block, kind)
-            short = len(block.full_text) <= 200 and not block.full_text.endswith((",", ";"))
-            emphasized = block.is_bold or block.format.alignment in ("center", "right")
-            if not (short and (target is not None or emphasized)):
+            short = len(text) <= 200 and not text.endswith((",", ";"))
+            # A text box of its own sets a caption apart as emphasis does.
+            emphasized = in_box or block.is_bold or block.format.alignment in ("center", "right")
+            # A caption in a text box counts only beside its object.
+            if not short or target is None and (in_box or not emphasized):
                 continue
-            rest = block.full_text[len(prefix) :]
+            rest = text[len(prefix) :]
             continued = bool(_CONTINUED.match(rest.translate(APOSTROPHES)))
             if not continued and _is_mention(rest, emphasized):
                 continue
-            found.append(
-                (Caption(block.index, kind, numbers, prefix, target, continued), emphasized)
-            )
+            caption = Caption(block.index, kind, numbers, prefix, target, continued, in_box)
+            found.append((caption, emphasized))
         for caption, emphasized in found:
             if not emphasized and self._has_better_caption(caption, found):
                 continue
             block, kind, target = self._blocks[caption.index], caption.kind, caption.object_index
             self._result.captions.append(caption)
-            if self._result.roles[block.index] == Role.TEXT:
+            if self._result.roles[block.index] in (Role.TEXT, Role.EMPTY):
                 self._result.roles[block.index] = Role.CAPTION
             if kind == "table" and target is not None and target > block.index:
                 for between in range(block.index + 1, target):

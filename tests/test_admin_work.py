@@ -353,13 +353,11 @@ async def test_statistics(database):
             await w.checks.delete(document_id)
         data = await p.app.state.panel.overview.statistics(7)
         assert (data.total.done, data.total.revenue, data.total.refunds) == (2, price, price)
-        assert [(name, n.done, n.orders) for name, n in data.universities] == [
-            ("Universitet 1", 1, 1),
-            ("Universitet 2", 1, 0),
-        ]
         assert len(data.days) == 7 and data.days[0][0] == today()
         page = plain(await boss.get("/statistics", days=7))
         assert "50.0%" in page and "0.1" in page
+        # The requirement is the same for every university, so the numbers are not split by it.
+        assert "OTM" not in page and "Universitet 1" not in page
 
 
 async def test_log_of_actions(database):

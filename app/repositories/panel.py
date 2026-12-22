@@ -251,32 +251,18 @@ class PanelRepository:
         )
         return tuple((await self._session.execute(query)).one())
 
-    # Statistics. Every row has a day in Tashkent and a university, NULL for the common check.
+    # Statistics. Every row has a day in Tashkent.
 
     async def checks_by_day(self, first: date) -> list[RowMapping]:
         done = func.sum(DailyChecks.done).label("done")
         failed = func.sum(DailyChecks.failed).label("failed")
-        query = select(DailyChecks.day, University.id.label("university_id"), University.name)
-        query = query.add_columns(done, failed).join(
-            Template, Template.id == DailyChecks.template_id
-        )
-        query = query.outerjoin(University, University.id == Template.university_id)
-        query = query.where(DailyChecks.day >= first)
-        return await self._rows(query.group_by(DailyChecks.day, University.id, University.name))
+        query = select(DailyChecks.day, done, failed).where(DailyChecks.day >= first)
+        return await self._rows(query.group_by(DailyChecks.day))
 
     async def orders_by_day(self, start: datetime) -> list[RowMapping]:
         day = _day(Order.paid_at).label("day")
-        query = select(
-            day,
-            University.id.label("university_id"),
-            University.name,
-            func.count().label("orders"),
-        ).select_from(Order)
-        query = query.outerjoin(Template, Template.id == Order.template_id)
-        query = query.outerjoin(University, University.id == Template.university_id)
-        return await self._rows(
-            query.where(Order.paid_at >= start).group_by(day, University.id, University.name)
-        )
+        query = select(day, func.count().label("orders")).where(Order.paid_at >= start)
+        return await self._rows(query.group_by(day))
 
     async def money_by_day(
         self, start: datetime, statuses: Collection[PaymentStatus]
@@ -288,16 +274,9 @@ class PanelRepository:
             (Payment.cancelled_at, "refunds", (PaymentStatus.REFUNDED,)),
         ):
             day = _day(moment).label("day")
-            query = select(
-                day,
-                University.id.label("university_id"),
-                University.name,
-                func.sum(Payment.amount).label(name),
-            ).join(Order, Order.id == Payment.order_id)
-            query = query.outerjoin(Template, Template.id == Order.template_id)
-            query = query.outerjoin(University, University.id == Template.university_id)
+            query = select(day, func.sum(Payment.amount).label(name))
             query = query.where(moment >= start, Payment.status.in_(kept))
-            rows += await self._rows(query.group_by(day, University.id, University.name))
+            rows += await self._rows(query.group_by(day))
         return rows
 
     async def ai_cost_by_day(self, start: datetime) -> list[RowMapping]:

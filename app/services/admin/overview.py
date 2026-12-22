@@ -100,8 +100,6 @@ class Numbers:
 @dataclass(frozen=True)
 class Statistics:
     days: list[tuple[date, Numbers]]
-    # The name is None for the common template.
-    universities: list[tuple[str | None, Numbers]]
     total: Numbers
 
 
@@ -214,8 +212,6 @@ class Overview:
         last = today()
         first = last - timedelta(days=days - 1)
         by_day = {first + timedelta(days=n): Numbers() for n in range(days)}
-        universities: dict[int | None, Numbers] = {}
-        names: dict[int | None, str | None] = {}
         total = Numbers()
         async with self._sessions() as session:
             repository, start = PanelRepository(session), day_start(first)
@@ -230,19 +226,13 @@ class Overview:
             costs = await repository.ai_cost_by_day(start)
         for row in rows:
             values = dict(row)
-            day, key, name = values.pop("day"), values.pop("university_id"), values.pop("name")
-            names[key] = name
-            for numbers in (by_day.get(day), universities.setdefault(key, Numbers()), total):
+            day = values.pop("day")
+            for numbers in (by_day.get(day), total):
                 _add(numbers, values)
         for row in costs:
             for numbers in (by_day.get(row["day"]), total):
                 _add(numbers, {"ai_cost": row["ai_cost"]})
-        ordered = sorted(universities.items(), key=lambda item: -item[1].done)
-        return Statistics(
-            days=sorted(by_day.items(), reverse=True),
-            universities=[(names[key], numbers) for key, numbers in ordered],
-            total=total,
-        )
+        return Statistics(days=sorted(by_day.items(), reverse=True), total=total)
 
 
 def _add(numbers: Numbers | None, values: dict) -> None:

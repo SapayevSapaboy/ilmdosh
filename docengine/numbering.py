@@ -37,6 +37,12 @@ class Numbering:
                 if replacement is not None:
                     self._levels[num_id][level] = replacement
 
+    def list_of(self, num_pr: etree._Element | None) -> str | None:
+        """The list whose numbers the paragraph continues: the abstract definition."""
+        if num_pr is None:
+            return None
+        return self._abstract.get(_value(num_pr, "numId", "0"))
+
     def next(self, num_pr: etree._Element | None) -> tuple[str, etree._Element | None]:
         """The label of the next paragraph and the indents its level defines."""
         if num_pr is None:

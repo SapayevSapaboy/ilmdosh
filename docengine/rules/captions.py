@@ -73,6 +73,7 @@ class _CaptionRule:
                 )
         if (
             expected.alignment
+            and not caption.in_box
             and isinstance(paragraph, Paragraph)
             and paragraph.format.alignment != expected.alignment
         ):
@@ -156,8 +157,13 @@ class FigureCaptionRule(_CaptionRule):
 
 
 def can_renumber(context: Context, captions: list[Caption]) -> bool:
-    """Numbers made by a Word list are not in the text, so they cannot be replaced there."""
-    return not any(context.document.blocks[caption.index].label for caption in captions)
+    """Numbers made by a Word list are not in the text, so they cannot be replaced there.
+
+    Nor are those in text boxes.
+    """
+    return not any(
+        context.document.blocks[caption.index].label or caption.in_box for caption in captions
+    )
 
 
 def same_word(prefix: str, label: str) -> bool:

@@ -15,6 +15,7 @@ from docengine.sections import (
     RELATION_ID,
     References,
     effective_references,
+    gutter_side,
     section_elements,
 )
 from docengine.structure import starts_page
@@ -22,12 +23,16 @@ from docengine.styles import is_on
 
 
 def set_margins(editor: Editor, sides: dict[int, dict[str, float]]) -> None:
-    """Margins by section number and side, in millimetres."""
+    """Margins by section number and side, in millimetres, the gutter included."""
     sections = section_elements(editor.document)
+    settings = editor.package.related("settings")
     for number, values in sides.items():
         margins = sections[number].find(W + "pgMar")
         for side, value in values.items():
             margins.set(W + side, twips(value))
+            if side == gutter_side(settings, sections[number]):
+                # Otherwise the gutter would be added to the new margin.
+                margins.set(W + "gutter", "0")
 
 
 def needs_page_break(editor: Editor) -> list[int]:

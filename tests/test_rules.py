@@ -1,5 +1,7 @@
 """Every rule on a correct and on a broken document."""
 
+import io
+
 import pytest
 from docx.enum.section import WD_ORIENT
 from docx.oxml import OxmlElement
@@ -7,9 +9,12 @@ from docx.oxml.ns import qn
 from docx.shared import Mm, Pt
 
 from docengine.checker import check_document
+from docengine.document import read_document
+from docengine.package import DocxPackage
 from docengine.rules import PageMap
 from docengine.rules.references import cited_numbers, same_source
-from tests.thesis import CONTENTS, LONG, SOURCES, Thesis, config
+from docengine.structure import analyze, close_letters
+from tests.thesis import CONTENTS, LONG, PNG, SOURCES, Thesis, config, text_box
 
 
 def check(thesis: Thesis, pages=None, **changes):
@@ -76,6 +81,27 @@ def test_landscape_page_keeps_its_own_margins():
     section.page_width, section.page_height = Mm(297), Mm(210)
     section.left_margin = Mm(20)
     assert not {"page.margin", "page.size"} & keys(thesis)
+
+
+def test_gutter_is_a_part_of_the_margin():
+    thesis = Thesis().complete()
+    for section in thesis.doc.sections:
+        section.left_margin, section.gutter = Mm(20), Mm(10)
+    assert "page.margin" not in keys(thesis)
+
+    for section in thesis.doc.sections:
+        section.left_margin = Mm(25)
+    issue = find(thesis, "page.margin")
+    assert issue.params == {"side": "left", "expected": 30, "actual": 35}
+
+
+def test_gutter_at_the_top_of_the_page():
+    thesis = Thesis().complete()
+    thesis.doc.settings.element.append(OxmlElement("w:gutterAtTop"))
+    for section in thesis.doc.sections:
+        section.gutter = Mm(10)
+    issue = find(thesis, "page.margin")
+    assert issue.params == {"side": "top", "expected": 20, "actual": 30}
 
 
 def test_page_number_is_missing():
@@ -285,6 +311,48 @@ def test_section_without_text():
     assert issue.params == {"section": "appendices"}
 
 
+def test_title_with_letters_typed_apart():
+    thesis = Thesis()
+    thesis.add("DISSERTATSIYA", bold=True, align="center")
+    thesis.section("M U N D A R I J A")
+    for entry in CONTENTS:
+        thesis.add(entry)
+    thesis.number_pages()
+    thesis.section("K I R I S H", new_page=False)
+    thesis.body()
+    thesis.chapters()
+    thesis.section("X U L O S A   V A   T A K L I F L A R")
+    thesis.body()
+    thesis.section("FOYDALANILGAN ADABIYOTLAR RO‘YXATI")
+    for number, source in enumerate(SOURCES, 1):
+        thesis.add(f"{number}. {source}")
+    assert keys(thesis) == {"contents.manual"}
+
+
+@pytest.mark.parametrize(
+    ("text", "closed"),
+    [
+        ("K I R I S H", "KIRISH"),
+        ("X U L O S A   V A   T A K L I F L A R", "XULOSA VA TAKLIFLAR"),
+        ("O ‘ Z B E K", "O‘ZBEK"),
+        ("K I R I S H .", "KIRISH."),
+        ("A B C tahlil", "A B C tahlil"),
+        ("A B", "A B"),
+        ("I BOB", "I BOB"),
+        ("1 . 1 Tushunchalar", "1 . 1 Tushunchalar"),
+    ],
+)
+def test_close_letters(text, closed):
+    assert close_letters(text) == closed
+
+
+def test_title_typed_apart_is_still_checked():
+    thesis = Thesis().complete()
+    thesis.section("I L O V A L A R", new_page=False)
+    thesis.body()
+    assert find(thesis, "section.new_page").params["section"] == "appendices"
+
+
 def test_section_name_case_order_and_page():
     thesis = Thesis()
     thesis.front()
@@ -308,6 +376,31 @@ def test_contents_and_text_differ():
     assert find(thesis, "contents.missing_entry").params == {"number": "1.2"}
     assert find(thesis, "contents.title_mismatch").params == {"number": "1"}
     assert "contents.no_page" in keys(thesis)
+
+
+def numbered_contents(entries) -> Thesis:
+    """Typed contents whose lines are numbered by a Word list: "1. KIRISH  3"."""
+    thesis = Thesis()
+    thesis.add("DISSERTATSIYA", bold=True, align="center")
+    thesis.section("MUNDARIJA")
+    for entry in entries:
+        thesis.doc.add_paragraph(entry, style="List Number")
+    thesis.number_pages()
+    thesis.section("KIRISH", new_page=False)
+    thesis.body()
+    thesis.chapters()
+    thesis.back()
+    return thesis
+
+
+def test_contents_typed_as_a_numbered_list():
+    assert keys(numbered_contents(CONTENTS)) == {"contents.manual"}
+
+
+def test_numbered_list_contents_still_lacks_an_entry():
+    entries = [e for e in CONTENTS if not e.startswith("2.2")]
+    thesis = numbered_contents(entries)
+    assert find(thesis, "contents.missing_entry").params == {"number": "2.2"}
 
 
 def test_volume_and_contents_pages():
@@ -352,6 +445,39 @@ def test_figure_captions():
 
     found = keys(with_chapters(content))
     assert {"figure.no_caption", "figure.position", "figure.numbering"} <= found
+
+
+def floating_figure(caption: str, *, fallback=False, same_paragraph=False):
+    """A picture whose caption Word has put in a text box."""
+
+    def content(thesis):
+        paragraph = thesis.add(align="center")
+        paragraph.add_run().add_picture(io.BytesIO(PNG), width=Mm(20))
+        text_box(paragraph if same_paragraph else thesis.add(), caption, fallback=fallback)
+        thesis.body()
+
+    return with_chapters(content)
+
+
+@pytest.mark.parametrize(
+    ("fallback", "same_paragraph"), [(False, False), (True, False), (False, True)]
+)
+def test_caption_in_a_text_box(fallback, same_paragraph):
+    thesis = floating_figure("1.1-rasm. Tuzilma", fallback=fallback, same_paragraph=same_paragraph)
+    result = check(thesis)
+    assert {issue.message_key for issue in result.issues} == {"contents.manual"}
+    caption = analyze(read_document(DocxPackage(thesis.build())), config()).captions[0]
+    assert (caption.numbers, caption.in_box) == ((1, 1), True)
+
+
+def test_text_box_without_a_caption():
+    assert "figure.no_caption" in keys(floating_figure("Manba: muallif ishlanmasi"))
+
+
+def test_wrong_number_in_a_text_box_is_not_fixable():
+    issue = find(floating_figure("1.4-rasm. Tuzilma"), "figure.number")
+    assert issue.params == {"expected": "1.1", "actual": "1.4"}
+    assert not issue.auto_fixable
 
 
 def test_single_column_table_is_layout():

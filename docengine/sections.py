@@ -31,8 +31,20 @@ def effective_references(sections: list[etree._Element]) -> list[References]:
     return result
 
 
+def gutter_side(settings: etree._Element | None, section: etree._Element) -> str:
+    """The side to which Word adds the gutter, the extra margin for binding."""
+    if settings is not None and _flag(settings, "gutterAtTop"):
+        return "top"
+    return "right" if _flag(section, "rtlGutter") else "left"
+
+
 def has_title_page(section: etree._Element) -> bool:
     element = section.find(W + "titlePg")
+    return element is not None and is_on(element.get(W + "val", "1"))
+
+
+def _flag(parent: etree._Element, tag: str) -> bool:
+    element = parent.find(W + tag)
     return element is not None and is_on(element.get(W + "val", "1"))
 
 
